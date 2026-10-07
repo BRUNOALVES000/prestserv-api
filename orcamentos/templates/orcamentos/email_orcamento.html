@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+
+    <title>
+        Proposta comercial
+    </title>
+</head>
+
+<body>
+    <p>
+        Olá, {{ orcamento.cliente_nome }}.
+    </p>
+
+    <p>
+        Segue em anexo a proposta comercial
+        referente ao orçamento nº
+        <strong>
+            {{ orcamento.id }}
+        </strong>.
+    </p>
+
+    <p>
+        A proposta é válida até
+        <strong>
+            {{ orcamento.data_validade|date:"d/m/Y" }}
+        </strong>.
+    </p>
+
+    <p>
+        Em caso de dúvidas, entre em contato conosco.
+    </p>
+
+    <p>
+        Atenciosamente,<br>
+        <strong>Equipe PrestServ</strong>
+    </p>
+</body>
+</html>

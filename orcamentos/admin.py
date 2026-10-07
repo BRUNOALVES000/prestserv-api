@@ -1,0 +1,154 @@
+from django.contrib import admin
+
+from .models import (
+    ItemOrcamento,
+    Orcamento,
+    ReatribuicaoAvaliadorOrcamento,
+)
+
+
+class ItemOrcamentoInline(
+    admin.TabularInline
+):
+    model = ItemOrcamento
+
+    extra = 0
+
+    can_delete = False
+
+    readonly_fields = (
+        "servico",
+        "nome_servico",
+        "descricao_servico",
+        "descricao_comercial",
+        "tipo_preco",
+        "unidade_medida",
+        "quantidade",
+        "preco_unitario",
+        "parecer_tecnico",
+        "descricao_valor_zero",
+        "subtotal",
+    )
+
+    fields = (
+        "servico",
+        "nome_servico",
+        "tipo_preco",
+        "unidade_medida",
+        "quantidade",
+        "preco_unitario",
+        "subtotal",
+        "descricao_servico",
+        "parecer_tecnico",
+        "descricao_comercial",
+        "descricao_valor_zero",
+    )
+
+
+@admin.register(Orcamento)
+class OrcamentoAdmin(
+    admin.ModelAdmin
+):
+    list_display = (
+        "id",
+        "cliente",
+        "status",
+        "valor_total",
+        "criado_em",
+        "concluido_em",
+        "data_validade",
+        "esta_vencido",
+    )
+
+    list_filter = (
+        "status",
+        "criado_em",
+        "concluido_em",
+        "data_validade",
+    )
+
+    search_fields = (
+        "cliente__nome",
+        "cliente_nome",
+        "cliente_documento",
+    )
+
+    readonly_fields = (
+        "status",
+
+        "cliente_nome",
+        "cliente_documento",
+        "cliente_telefone",
+        "cliente_email",
+
+        "cep_execucao",
+        "logradouro_execucao",
+        "numero_execucao",
+        "complemento_execucao",
+        "bairro_execucao",
+        "cidade_execucao",
+        "estado_execucao",
+
+        "avaliacao_realizada_por",
+        "avaliacao_concluida_em",
+
+        "valor_total",
+
+        "criado_em",
+        "concluido_em",
+        "data_validade",
+
+        "forma_envio",
+        "enviado_em",
+        "enviado_por",
+        "email_envio",
+
+        "decisao_em",
+        "decisao_registrada_por",
+        "motivo_reprovacao",
+        "descricao_motivo_reprovacao",
+
+        "esta_vencido",
+    )
+
+    inlines = [
+        ItemOrcamentoInline
+    ]
+
+
+@admin.register(ReatribuicaoAvaliadorOrcamento)
+class ReatribuicaoAvaliadorOrcamentoAdmin(
+    admin.ModelAdmin
+):
+    list_display = (
+        "id",
+        "orcamento",
+        "avaliador_anterior",
+        "avaliador_novo",
+        "alterado_por",
+        "motivo",
+        "data_anterior",
+        "data_nova",
+        "alterado_em",
+    )
+
+    list_filter = (
+        "alterado_em",
+    )
+
+    search_fields = (
+        "orcamento__id",
+        "avaliador_anterior__nome",
+        "avaliador_novo__nome",
+    )
+
+    readonly_fields = (
+        "orcamento",
+        "avaliador_anterior",
+        "avaliador_novo",
+        "alterado_por",
+        "motivo",
+        "data_anterior",
+        "data_nova",
+        "alterado_em",
+    )

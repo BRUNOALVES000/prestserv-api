@@ -1,0 +1,47 @@
+from enum import Enum
+
+class StatusOrcamentoEnum(Enum):
+    RASCUNHO = "RASCUNHO"
+    DEFINICAO_TECNICA = "DEFINICAO_TECNICA"
+    AVALIACAO_TECNICA = "AVALIACAO_TECNICA"
+    PRECIFICACAO = "PRECIFICACAO"
+    A_ENVIAR = "A_ENVIAR"
+    AGUARDANDO_APROVACAO = "AGUARDANDO_APROVACAO"
+    APROVADO = "APROVADO"
+    REPROVADO = "REPROVADO"
+
+
+class MotivoRascunhoEnum(Enum):
+    AGUARDANDO_INFORMACOES = "AGUARDANDO_INFORMACOES"
+    PESQUISA = "PESQUISA"
+    ANALISE = "ANALISE"
+    MONTAGEM_PROPOSTA = "MONTAGEM_PROPOSTA"
+    OUTRO = "OUTRO"
+
+
+class MotivoReprovacaoEnum(Enum):
+    PRECO = "PRECO"
+    PRAZO = "PRAZO"
+    CONCORRENTE = "CONCORRENTE"
+    DESISTENCIA = "DESISTENCIA"
+    OUTRO = "OUTRO"
+
+
+class TipoPrecoItemOrcamentoEnum(Enum):
+    FIXO = "FIXO"
+    AVALIACAO = "AVALIACAO"
+
+
+class UnidadeMedidaEnum(Enum):
+    UNIDADE = "UNIDADE"
+    METRO = "METRO"
+    METRO_QUADRADO = "METRO_QUADRADO"
+    QUILOMETRO = "QUILOMETRO"
+    HORA = "HORA"
+    DIA = "DIA"
+    SERVICO_COMPLETO = "SERVICO_COMPLETO"
+
+
+class FormaEnvioOrcamentoEnum(Enum):
+    EMAIL = "EMAIL"
+    MANUAL = "MANUAL"

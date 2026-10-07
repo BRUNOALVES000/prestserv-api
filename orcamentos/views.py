@@ -1,0 +1,621 @@
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from config.permissoes import PermissaoPadraoGlobal
+
+from .enums import FormaEnvioOrcamentoEnum
+from .models import Orcamento, ReatribuicaoAvaliadorOrcamento
+from .pdfs import gerar_pdf_orcamento
+from .emails import enviar_orcamento_email
+from .serializers import (
+    ConcluirAvaliacaoTecnicaSerializer,
+    ConcluirDefinicaoTecnicaSerializer,
+    ConcluirPrecificacaoSerializer,
+    OrcamentoAvaliacaoTecnicaSerializer,
+    OrcamentoCriarSerializer,
+    OrcamentoDetalheSerializer,
+    OrcamentoListaSerializer,
+    OrcamentoRascunhoAtualizarSerializer,
+    ReatribuicaoAvaliadorLeituraSerializer,
+    ReatribuirAvaliadorSerializer,
+    RegistrarEnvioSerializer,
+    AprovarOrcamentoSerializer,
+    ReprovarOrcamentoSerializer,
+)
+
+
+class OrcamentoListarCriarView(generics.ListCreateAPIView):
+    permission_classes = (IsAuthenticated, PermissaoPadraoGlobal,)
+    queryset = Orcamento.objects.select_related("cliente").prefetch_related("itens").all()
+
+    def get_serializer_class(self):
+        if self.request.method == "GET":
+            return OrcamentoListaSerializer
+        return OrcamentoCriarSerializer
+
+
+class OrcamentoDetalharAtualizarRascunhoView(
+    generics.RetrieveUpdateAPIView
+):
+    http_method_names = [
+        "get",
+        "patch",
+    ]
+
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente",
+            "endereco_cliente",
+            "avaliador_responsavel",
+            "avaliacao_realizada_por",
+            "enviado_por__colaborador",
+            "decisao_registrada_por__colaborador",
+        )
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    def get_serializer_class(self):
+        if self.request.method == "GET":
+            return OrcamentoDetalheSerializer
+
+        return OrcamentoRascunhoAtualizarSerializer
+
+
+class OrcamentoConcluirDefinicaoTecnicaView(APIView):
+    permission_classes = (IsAuthenticated,)
+    queryset = Orcamento.objects.select_related("cliente").prefetch_related("itens").all()
+
+    def post(self, request, pk):
+        orcamento = get_object_or_404(self.queryset, pk=pk)
+
+        serializer = (
+            ConcluirDefinicaoTecnicaSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Definição técnica concluída "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoAvaliacaoTecnicaView(
+    generics.RetrieveAPIView
+):
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "avaliador_responsavel"
+        )
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    serializer_class = (
+        OrcamentoAvaliacaoTecnicaSerializer
+    )
+
+
+class OrcamentoConcluirAvaliacaoTecnicaView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente",
+            "avaliador_responsavel__usuario"
+        )
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = (
+            ConcluirAvaliacaoTecnicaSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Avaliação técnica concluída "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoReatribuicoesAvaliadorView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            Orcamento,
+            pk=pk
+        )
+
+        reatribuicoes = (
+            ReatribuicaoAvaliadorOrcamento.objects
+            .select_related(
+                "avaliador_anterior",
+                "avaliador_novo",
+                "alterado_por"
+            )
+            .filter(
+                orcamento=orcamento
+            )
+        )
+
+        serializer = (
+            ReatribuicaoAvaliadorLeituraSerializer(
+                reatribuicoes,
+                many=True
+            )
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoReatribuirAvaliadorView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente",
+            "avaliador_responsavel"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = (
+            ReatribuirAvaliadorSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Avaliador reatribuído "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoConcluirPrecificacaoView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = (
+            ConcluirPrecificacaoSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Precificação concluída "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoPdfView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        try:
+            pdf = gerar_pdf_orcamento(
+                orcamento
+            )
+
+        except ValueError as erro:
+            return Response(
+                {
+                    "detail": str(erro)
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        download = (
+            request.query_params
+            .get(
+                "download",
+                ""
+            )
+            .lower()
+            in {
+                "1",
+                "true",
+                "sim",
+            }
+        )
+
+        tipo_disposicao = (
+            "attachment"
+            if download
+            else "inline"
+        )
+
+        nome_arquivo = (
+            f"orcamento_{orcamento.id}.pdf"
+        )
+
+        response = HttpResponse(
+            pdf,
+            content_type="application/pdf"
+        )
+
+        response[
+            "Content-Disposition"
+        ] = (
+            f'{tipo_disposicao}; '
+            f'filename="{nome_arquivo}"'
+        )
+
+        return response
+
+
+class OrcamentoRegistrarEnvioView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .prefetch_related(
+            "itens"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = (
+            RegistrarEnvioSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        forma_envio = (
+            serializer.validated_data[
+                "forma_envio"
+            ]
+        )
+
+        if (
+            forma_envio
+            == FormaEnvioOrcamentoEnum.EMAIL.value
+        ):
+            enviar_orcamento_email(
+                orcamento,
+                orcamento.cliente_email
+            )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "forma_envio": (
+                    orcamento.forma_envio
+                ),
+                "email_envio": (
+                    orcamento.email_envio
+                ),
+                "enviado_em": (
+                    orcamento.enviado_em
+                ),
+                "detail": (
+                    "Envio do orçamento "
+                    "registrado com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoAprovarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = AprovarOrcamentoSerializer(
+            orcamento,
+            data={},
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "decisao_em": orcamento.decisao_em,
+                "decisao_registrada_por": (
+                    orcamento.decisao_registrada_por_id
+                ),
+                "detail": (
+                    "Orçamento aprovado com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoReprovarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = (
+            ReprovarOrcamentoSerializer(
+                orcamento,
+                data=request.data,
+                context={
+                    "request": request
+                }
+            )
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "motivo_reprovacao": (
+                    orcamento.motivo_reprovacao
+                ),
+                "descricao_motivo_reprovacao": (
+                    orcamento
+                    .descricao_motivo_reprovacao
+                ),
+                "decisao_em": (
+                    orcamento.decisao_em
+                ),
+                "decisao_registrada_por": (
+                    orcamento
+                    .decisao_registrada_por_id
+                ),
+                "detail": (
+                    "Orçamento reprovado "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
