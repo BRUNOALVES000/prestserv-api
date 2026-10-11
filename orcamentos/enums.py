@@ -45,3 +45,16 @@ class UnidadeMedidaEnum(Enum):
 class FormaEnvioOrcamentoEnum(Enum):
     EMAIL = "EMAIL"
     MANUAL = "MANUAL"
+
+
+class AcaoHistoricoOrcamentoEnum(Enum):
+    CRIACAO = "CRIACAO"
+    AVANCO = "AVANCO"
+    REATRIBUICAO_AVALIADOR = "REATRIBUICAO_AVALIADOR"
+    ENVIO = "ENVIO"
+    DECISAO = "DECISAO"
+
+    # Reservadas para a reativação de orçamento vencido e a aprovação
+    # de orçamento reprovado; ainda não há transição que as use.
+    REATIVACAO = "REATIVACAO"
+    APROVACAO_APOS_REPROVACAO = "APROVACAO_APOS_REPROVACAO"

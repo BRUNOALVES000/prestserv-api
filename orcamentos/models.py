@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.utils import timezone
 
@@ -7,6 +8,7 @@ from colaboradores.models import Colaborador
 from servicos.models import Servico
 
 from .enums import (
+    AcaoHistoricoOrcamentoEnum,
     FormaEnvioOrcamentoEnum,
     MotivoRascunhoEnum,
     MotivoReprovacaoEnum,
@@ -443,5 +445,72 @@ class ReatribuicaoAvaliadorOrcamento(models.Model):
     def __str__(self):
         return (
             f"Reatribuição do avaliador "
+            f"- Orçamento #{self.orcamento_id}"
+        )
+
+
+class HistoricoOrcamento(models.Model):
+    orcamento = models.ForeignKey(
+        Orcamento,
+        on_delete=models.CASCADE,
+        related_name="historico"
+    )
+
+    # Vazio na criação, que não tem status anterior.
+    status_anterior = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrcamentoEnum
+        ],
+        blank=True
+    )
+
+    status_novo = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrcamentoEnum
+        ]
+    )
+
+    acao = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in AcaoHistoricoOrcamentoEnum
+        ]
+    )
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="historicos_orcamento"
+    )
+
+    registrado_em = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    motivo = models.TextField(
+        max_length=500,
+        blank=True
+    )
+
+    dados = models.JSONField(
+        default=dict,
+        blank=True,
+        encoder=DjangoJSONEncoder
+    )
+
+    class Meta:
+        ordering = [
+            "registrado_em",
+            "id"
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.acao} "
             f"- Orçamento #{self.orcamento_id}"
         )
