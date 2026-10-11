@@ -9,6 +9,7 @@ from colaboradores.enums import CargoAcessoEnum
 from colaboradores.models import Colaborador
 from servicos.models import Servico
 from .enums import (
+    AcaoHistoricoOrcamentoEnum,
     MotivoRascunhoEnum,
     MotivoReprovacaoEnum,
     StatusOrcamentoEnum,
@@ -16,6 +17,7 @@ from .enums import (
     UnidadeMedidaEnum,
     FormaEnvioOrcamentoEnum
 )
+from .fluxo import registrar_transicao
 from .models import (
     ItemOrcamento,
     Orcamento,
@@ -335,12 +337,30 @@ class DecisaoOrcamentoMixin:
 
         return orcamento
 
-    def _aplicar_registro_decisao(self, orcamento, status):
+    def _aplicar_registro_decisao(
+        self,
+        orcamento,
+        status,
+        campos_alterados=(),
+        dados=None
+    ):
         request = self.context["request"]
 
-        orcamento.status = status
         orcamento.decisao_em = timezone.now()
         orcamento.decisao_registrada_por = request.user
+
+        registrar_transicao(
+            orcamento,
+            status,
+            AcaoHistoricoOrcamentoEnum.DECISAO,
+            request.user,
+            campos_alterados=[
+                "decisao_em",
+                "decisao_registrada_por",
+                *campos_alterados,
+            ],
+            dados=dados
+        )
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -584,23 +604,24 @@ class ConclusaoComercialOrcamentoMixin(
     CalculoValorTotalMixin,
     PrazoValidadeOrcamentoMixin
 ):
-    def _concluir_orcamento_para_envio(self, orcamento):
+    def _concluir_orcamento_para_envio(self, orcamento, acao):
         valor_total = self._calcular_valor_total(orcamento)
 
         agora = timezone.now()
 
         orcamento.valor_total = valor_total
 
-        orcamento.status = StatusOrcamentoEnum.A_ENVIAR.value
-
         orcamento.concluido_em = agora
 
         orcamento.data_validade = self._calcular_data_validade(agora)
 
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.A_ENVIAR,
+            acao,
+            self.context["request"].user,
+            campos_alterados=[
                 "valor_total",
-                "status",
                 "concluido_em",
                 "data_validade",
                 "motivo_rascunho",
@@ -615,7 +636,7 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
     EnderecoOrcamentoMixin,
     ConclusaoComercialOrcamentoMixin
 ):
-    def _avancar_orcamento_para_definicao_tecnica_ou_envio(self, orcamento):
+    def _avancar_orcamento_para_definicao_tecnica_ou_envio(self, orcamento, acao):
         self._validar_cliente_ativo(orcamento)
 
         self._aplicar_snapshot_cliente(orcamento)
@@ -632,11 +653,12 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
         orcamento.descricao_motivo_rascunho = ""
 
         if possui_avaliacao:
-            orcamento.status = StatusOrcamentoEnum.DEFINICAO_TECNICA.value
-
-            orcamento.save(
-                update_fields=[
-                    "status",
+            registrar_transicao(
+                orcamento,
+                StatusOrcamentoEnum.DEFINICAO_TECNICA,
+                acao,
+                self.context["request"].user,
+                campos_alterados=[
                     "motivo_rascunho",
                     "descricao_motivo_rascunho",
                 ]
@@ -644,7 +666,7 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
 
             return
 
-        self._concluir_orcamento_para_envio(orcamento)
+        self._concluir_orcamento_para_envio(orcamento, acao)
 
 
 class SincronizacaoItensMixin(
@@ -1329,7 +1351,16 @@ class OrcamentoCriarSerializer(
 
         if self._completo:
             self._avancar_orcamento_para_definicao_tecnica_ou_envio(
-                orcamento
+                orcamento,
+                AcaoHistoricoOrcamentoEnum.CRIACAO
+            )
+
+        else:
+            registrar_transicao(
+                orcamento,
+                StatusOrcamentoEnum.RASCUNHO,
+                AcaoHistoricoOrcamentoEnum.CRIACAO,
+                request.user
             )
 
         return orcamento
@@ -1652,7 +1683,8 @@ class OrcamentoRascunhoAtualizarSerializer(
             return orcamento
 
         self._avancar_orcamento_para_definicao_tecnica_ou_envio(
-            orcamento
+            orcamento,
+            AcaoHistoricoOrcamentoEnum.AVANCO
         )
 
         return orcamento
@@ -1889,17 +1921,14 @@ class ConcluirDefinicaoTecnicaSerializer(
             data_avaliacao
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .AVALIACAO_TECNICA
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AVALIACAO_TECNICA,
+            AcaoHistoricoOrcamentoEnum.AVANCO,
+            self.context["request"].user,
+            campos_alterados=[
                 "avaliador_responsavel",
                 "data_avaliacao",
-                "status",
             ]
         )
 
@@ -2224,17 +2253,14 @@ class ConcluirAvaliacaoTecnicaSerializer(
             timezone.now()
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .PRECIFICACAO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.PRECIFICACAO,
+            AcaoHistoricoOrcamentoEnum.AVANCO,
+            self.context["request"].user,
+            campos_alterados=[
                 "avaliacao_realizada_por",
                 "avaliacao_concluida_em",
-                "status",
             ]
         )
 
@@ -2522,11 +2548,26 @@ class ReatribuirAvaliadorSerializer(
             data_nova
         )
 
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AVALIACAO_TECNICA,
+            AcaoHistoricoOrcamentoEnum.REATRIBUICAO_AVALIADOR,
+            request.user,
+            campos_alterados=[
                 "avaliador_responsavel",
                 "data_avaliacao",
-            ]
+            ],
+            motivo=motivo,
+            dados={
+                "avaliador_anterior": (
+                    avaliador_anterior.id
+                ),
+                "avaliador_novo": (
+                    avaliador_novo.id
+                ),
+                "data_anterior": data_anterior,
+                "data_nova": data_nova,
+            }
         )
 
         return orcamento
@@ -3253,7 +3294,8 @@ class ConcluirPrecificacaoSerializer(
         )
 
         self._concluir_orcamento_para_envio(
-            orcamento
+            orcamento,
+            AcaoHistoricoOrcamentoEnum.AVANCO
         )
 
         return orcamento
@@ -3456,20 +3498,21 @@ class RegistrarEnvioSerializer(
             request.user
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .AGUARDANDO_APROVACAO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
+            AcaoHistoricoOrcamentoEnum.ENVIO,
+            request.user,
+            campos_alterados=[
                 "forma_envio",
                 "email_envio",
                 "enviado_em",
                 "enviado_por",
-                "status",
-            ]
+            ],
+            dados={
+                "forma_envio": forma_envio,
+                "email_envio": email_envio,
+            }
         )
 
         return orcamento
@@ -3500,17 +3543,7 @@ class AprovarOrcamentoSerializer(
 
         self._aplicar_registro_decisao(
             orcamento,
-            StatusOrcamentoEnum
-            .APROVADO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
-                "status",
-                "decisao_em",
-                "decisao_registrada_por",
-            ]
+            StatusOrcamentoEnum.APROVADO
         )
 
         return orcamento
@@ -3613,19 +3646,19 @@ class ReprovarOrcamentoSerializer(
 
         self._aplicar_registro_decisao(
             orcamento,
-            StatusOrcamentoEnum
-            .REPROVADO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+            StatusOrcamentoEnum.REPROVADO,
+            campos_alterados=[
                 "motivo_reprovacao",
                 "descricao_motivo_reprovacao",
-                "status",
-                "decisao_em",
-                "decisao_registrada_por",
-            ]
+            ],
+            dados={
+                "motivo_reprovacao": (
+                    motivo_reprovacao
+                ),
+                "descricao_motivo_reprovacao": (
+                    descricao_motivo_reprovacao
+                ),
+            }
         )
 
         return orcamento
