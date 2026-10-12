@@ -21,6 +21,7 @@ from .fluxo import (
     DIAS_VALIDADE_ORCAMENTO,
     aplicar_reativacao,
     calcular_reativacao,
+    registrar_aprovacao,
     registrar_transicao,
     status_apos_reativacao,
 )
@@ -299,7 +300,24 @@ class PrazoValidadeOrcamentoMixin:
         )
 
 
-class DecisaoOrcamentoMixin:
+class ValidacaoUsuarioDecisaoMixin:
+    def _validar_usuario_decisao(self):
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.decidir_orcamento"
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para registrar a decisão do orçamento."
+            )
+
+
+class DecisaoOrcamentoMixin(
+    ValidacaoUsuarioDecisaoMixin
+):
     def _validar_decisao_orcamento(self, orcamento):
         if (orcamento.status != StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value):
             raise serializers.ValidationError(
@@ -317,17 +335,7 @@ class DecisaoOrcamentoMixin:
                 "receber uma decisão."
             )
 
-        request = self.context[
-            "request"
-        ]
-
-        if not request.user.has_perm(
-            "orcamentos.decidir_orcamento"
-        ):
-            raise PermissionDenied(
-                "O usuário não possui permissão "
-                "para registrar a decisão do orçamento."
-            )
+        self._validar_usuario_decisao()
 
     def _obter_orcamento_bloqueado_para_decisao(self, instance):
         orcamento = (
@@ -3626,9 +3634,10 @@ class AprovarOrcamentoSerializer(
             )
         )
 
-        self._aplicar_registro_decisao(
+        registrar_aprovacao(
             orcamento,
-            StatusOrcamentoEnum.APROVADO
+            self.context["request"].user,
+            AcaoHistoricoOrcamentoEnum.DECISAO
         )
 
         return orcamento

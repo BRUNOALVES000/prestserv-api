@@ -189,6 +189,40 @@ def registrar_transicao(
     )
 
 
+def registrar_aprovacao(
+    orcamento,
+    usuario,
+    acao,
+    *,
+    campos_alterados=(),
+    motivo="",
+    dados=None
+):
+    """
+    Rotina final de toda aprovação: grava a data e o usuário da decisão
+    e registra a transição para APROVADO.
+
+    A aprovação normal e a aprovação de orçamento reprovado terminam
+    aqui, para que o efeito da aprovação fique num lugar só.
+    """
+    orcamento.decisao_em = timezone.now()
+    orcamento.decisao_registrada_por = usuario
+
+    return registrar_transicao(
+        orcamento,
+        StatusOrcamentoEnum.APROVADO,
+        acao,
+        usuario,
+        campos_alterados=[
+            "decisao_em",
+            "decisao_registrada_por",
+            *campos_alterados,
+        ],
+        motivo=motivo,
+        dados=dados
+    )
+
+
 def calcular_reativacao(orcamento, bloquear=False):
     """
     Calcula, sem gravar, os preços, o total e a validade da reativação.
