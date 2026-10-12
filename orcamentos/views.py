@@ -24,6 +24,9 @@ from .serializers import (
     RegistrarEnvioSerializer,
     AprovarOrcamentoSerializer,
     ReprovarOrcamentoSerializer,
+    PreviaReativacaoLeituraSerializer,
+    PreviaReativacaoSerializer,
+    ReativarOrcamentoSerializer,
 )
 
 
@@ -614,6 +617,104 @@ class OrcamentoReprovarView(
                 ),
                 "detail": (
                     "Orçamento reprovado "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoPreviaReativacaoView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = PreviaReativacaoSerializer(
+            orcamento,
+            data={},
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        return Response(
+            PreviaReativacaoLeituraSerializer(
+                serializer.previa
+            ).data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoReativarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = ReativarOrcamentoSerializer(
+            orcamento,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Orçamento reativado "
                     "com sucesso."
                 ),
             },

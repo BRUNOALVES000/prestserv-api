@@ -19,7 +19,10 @@ from .enums import (
 )
 from .fluxo import (
     DIAS_VALIDADE_ORCAMENTO,
+    aplicar_reativacao,
+    calcular_reativacao,
     registrar_transicao,
+    status_apos_reativacao,
 )
 from .models import (
     ItemOrcamento,
@@ -362,6 +365,57 @@ class DecisaoOrcamentoMixin:
             ],
             dados=dados
         )
+
+
+class ReativacaoOrcamentoMixin(
+    ValidacaoClienteAtivoOrcamentoMixin
+):
+    def _validar_orcamento_reativavel(self, orcamento):
+        if orcamento.status not in {
+            StatusOrcamentoEnum.A_ENVIAR.value,
+            StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value,
+        }:
+            raise serializers.ValidationError(
+                "Somente orçamentos com status A enviar ou "
+                "Aguardando aprovação podem ser reativados."
+            )
+
+        if not orcamento.esta_vencido:
+            raise serializers.ValidationError(
+                "Somente orçamentos vencidos podem ser reativados."
+            )
+
+        self._validar_cliente_ativo(
+            orcamento
+        )
+
+    def _validar_usuario_reativacao(self):
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.reativar_orcamento"
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para reativar orçamentos."
+            )
+
+    def _calcular_reativacao(self, orcamento, bloquear=False):
+        calculo = calcular_reativacao(
+            orcamento,
+            bloquear=bloquear
+        )
+
+        if (calculo["valor_total_novo"] > VALOR_MAXIMO_ORCAMENTO):
+            raise serializers.ValidationError(
+                "Com os preços atuais do catálogo, o valor total "
+                "do orçamento ultrapassaria o limite permitido "
+                "de R$ 99.999.999,99."
+            )
+
+        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -3660,6 +3714,218 @@ class ReprovarOrcamentoSerializer(
                     descricao_motivo_reprovacao
                 ),
             }
+        )
+
+        return orcamento
+
+
+class ItemFixoPreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    servico = serializers.IntegerField(read_only=True)
+
+    nome_servico = serializers.CharField(read_only=True)
+
+    unidade_medida = serializers.CharField(read_only=True)
+
+    quantidade = serializers.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_atual = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_catalogo = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_novo = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal_atual = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal_novo = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_alterado = serializers.BooleanField(read_only=True)
+
+    aviso = serializers.CharField(read_only=True)
+
+
+class ItemAvaliacaoPreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    servico = serializers.IntegerField(read_only=True)
+
+    nome_servico = serializers.CharField(read_only=True)
+
+    descricao_comercial = serializers.CharField(read_only=True)
+
+    unidade_medida = serializers.CharField(read_only=True)
+
+    quantidade = serializers.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+
+class PreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    status_atual = serializers.CharField(read_only=True)
+
+    status_resultante = serializers.CharField(read_only=True)
+
+    precos_alterados = serializers.BooleanField(read_only=True)
+
+    valor_total_atual = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    valor_total_novo = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    data_validade_atual = serializers.DateField(read_only=True)
+
+    data_validade_nova = serializers.DateField(read_only=True)
+
+    itens_fixos = ItemFixoPreviaReativacaoLeituraSerializer(
+        many=True,
+        read_only=True
+    )
+
+    itens_avaliacao = ItemAvaliacaoPreviaReativacaoLeituraSerializer(
+        many=True,
+        read_only=True
+    )
+
+
+class PreviaReativacaoSerializer(
+    ReativacaoOrcamentoMixin,
+    serializers.Serializer
+):
+    """
+    Confere se o orçamento pode ser reativado e calcula a prévia, sem
+    gravar. A permissão própria e o motivo só são exigidos na
+    reativação.
+    """
+
+    def validate(self, dados):
+        orcamento = self.instance
+
+        self._validar_orcamento_reativavel(
+            orcamento
+        )
+
+        calculo = self._calcular_reativacao(
+            orcamento
+        )
+
+        self.previa = {
+            **calculo,
+            "id": orcamento.id,
+            "status_atual": orcamento.status,
+            "status_resultante": status_apos_reativacao(
+                orcamento,
+                calculo
+            ).value,
+        }
+
+        return dados
+
+
+class ReativarOrcamentoSerializer(
+    ReativacaoOrcamentoMixin,
+    serializers.Serializer
+):
+    motivo = serializers.CharField(
+        max_length=500,
+        allow_blank=False,
+        trim_whitespace=True
+    )
+
+    def validate(self, dados):
+        self._validar_orcamento_reativavel(
+            self.instance
+        )
+
+        self._validar_usuario_reativacao()
+
+        self._calcular_reativacao(
+            self.instance
+        )
+
+        return dados
+
+    @transaction.atomic
+    def update(
+        self,
+        instance,
+        validated_data
+    ):
+        orcamento = (
+            Orcamento.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        self._validar_orcamento_reativavel(
+            orcamento
+        )
+
+        self._validar_usuario_reativacao()
+
+        calculo = self._calcular_reativacao(
+            orcamento,
+            bloquear=True
+        )
+
+        aplicar_reativacao(
+            orcamento,
+            calculo,
+            self.context["request"].user,
+            validated_data["motivo"]
         )
 
         return orcamento
