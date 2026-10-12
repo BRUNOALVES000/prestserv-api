@@ -25,6 +25,7 @@ from .fluxo import (
     status_apos_reativacao,
 )
 from .models import (
+    HistoricoOrcamento,
     ItemOrcamento,
     Orcamento,
     ReatribuicaoAvaliadorOrcamento,
@@ -1208,6 +1209,33 @@ class ReatribuicaoAvaliadorLeituraSerializer(serializers.ModelSerializer):
             return obj.alterado_por.first_name
 
         return obj.alterado_por.username
+
+
+class HistoricoOrcamentoLeituraSerializer(
+    NomeUsuarioMixin,
+    serializers.ModelSerializer
+):
+    usuario_nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HistoricoOrcamento
+
+        fields = [
+            "id",
+            "acao",
+            "status_anterior",
+            "status_novo",
+            "usuario",
+            "usuario_nome",
+            "registrado_em",
+            "motivo",
+            "dados",
+        ]
+
+        read_only_fields = fields
+
+    def get_usuario_nome(self, obj):
+        return self._obter_nome_usuario(obj.usuario)
 
 
 class ItemOrcamentoCriacaoSerializer(

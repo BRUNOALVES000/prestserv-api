@@ -17,4 +17,5 @@ urlpatterns = [
     path('orcamentos/<int:pk>/reprovar/', views.OrcamentoReprovarView.as_view(), name='orcamentos-reprovar'),
     path('orcamentos/<int:pk>/previa-reativacao/', views.OrcamentoPreviaReativacaoView.as_view(), name='orcamentos-previa-reativacao'),
     path('orcamentos/<int:pk>/reativar/', views.OrcamentoReativarView.as_view(), name='orcamentos-reativar'),
+    path('orcamentos/<int:pk>/historico/', views.OrcamentoHistoricoView.as_view(), name='orcamentos-historico'),
 ]

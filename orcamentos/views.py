@@ -7,7 +7,11 @@ from rest_framework.views import APIView
 from config.permissoes import PermissaoPadraoGlobal
 
 from .enums import FormaEnvioOrcamentoEnum
-from .models import Orcamento, ReatribuicaoAvaliadorOrcamento
+from .models import (
+    HistoricoOrcamento,
+    Orcamento,
+    ReatribuicaoAvaliadorOrcamento,
+)
 from .pdfs import gerar_pdf_orcamento
 from .emails import enviar_orcamento_email
 from .serializers import (
@@ -27,6 +31,7 @@ from .serializers import (
     PreviaReativacaoLeituraSerializer,
     PreviaReativacaoSerializer,
     ReativarOrcamentoSerializer,
+    HistoricoOrcamentoLeituraSerializer,
 )
 
 
@@ -718,5 +723,51 @@ class OrcamentoReativarView(
                     "com sucesso."
                 ),
             },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoHistoricoView(
+    APIView
+):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        registros = (
+            HistoricoOrcamento.objects
+            .select_related(
+                "usuario__colaborador"
+            )
+            .filter(
+                orcamento=orcamento
+            )
+        )
+
+        serializer = HistoricoOrcamentoLeituraSerializer(
+            registros,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
             status=status.HTTP_200_OK
         )
