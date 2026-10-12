@@ -265,6 +265,10 @@ class Orcamento(models.Model):
                 "decidir_orcamento",
                 "Pode registrar decisão do orçamento"
             ),
+            (
+                "reativar_orcamento",
+                "Pode reativar orçamento vencido"
+            ),
         ]
 
     def __str__(self):
