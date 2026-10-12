@@ -915,6 +915,22 @@ class SincronizacaoItensMixin(
             )
 
 
+class NomeUsuarioMixin:
+    def _obter_nome_usuario(self, usuario):
+        if usuario is None:
+            return None
+
+        if hasattr(usuario, "colaborador"):
+            return usuario.colaborador.nome
+
+        nome = str(usuario.first_name or "").strip()
+
+        if nome:
+            return nome
+
+        return usuario.username
+
+
 class ItemOrcamentoLeituraSerializer(
     serializers.ModelSerializer
 ):
@@ -996,6 +1012,7 @@ class OrcamentoListaSerializer(
 
 
 class OrcamentoDetalheSerializer(
+    NomeUsuarioMixin,
     serializers.ModelSerializer
 ):
     cliente_resumo = serializers.SerializerMethodField()
@@ -1142,21 +1159,6 @@ class OrcamentoDetalheSerializer(
 
     def get_decisao_registrada_por_nome(self, obj):
         return self._obter_nome_usuario(obj.decisao_registrada_por)
-
-
-    def _obter_nome_usuario(self, usuario):
-        if usuario is None:
-            return None
-
-        if hasattr(usuario, "colaborador"):
-            return usuario.colaborador.nome
-
-        nome = str(usuario.first_name or "").strip()
-
-        if nome:
-            return nome
-
-        return usuario.username
 
 
 class ReatribuicaoAvaliadorLeituraSerializer(serializers.ModelSerializer):
