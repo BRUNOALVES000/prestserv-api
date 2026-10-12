@@ -55,8 +55,7 @@ class AcaoHistoricoOrcamentoEnum(Enum):
     DECISAO = "DECISAO"
     REATIVACAO = "REATIVACAO"
 
-    # Reservada para a aprovação de orçamento reprovado; ainda não há
-    # transição que a use.
+    # Aprovação de orçamento reprovado, quando o cliente volta atrás.
     APROVACAO_APOS_REPROVACAO = "APROVACAO_APOS_REPROVACAO"
 
 

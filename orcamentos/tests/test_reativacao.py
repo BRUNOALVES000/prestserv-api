@@ -1033,6 +1033,7 @@ class ReativacaoNoMapaTests(ReativacaoTestCase):
             ("AGUARDANDO_APROVACAO", "AGUARDANDO_APROVACAO"): (
                 "orcamentos.reativar_orcamento"
             ),
+            ("REPROVADO", "A_ENVIAR"): "orcamentos.decidir_orcamento",
         })
 
     def test_reativacao_fora_do_mapa_e_barrada(self):

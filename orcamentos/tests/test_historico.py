@@ -491,7 +491,6 @@ class RegistrarTransicaoTests(HistoricoTestCase):
             for origem, destino, acao in TRANSICOES_PERMITIDAS
         }
 
-        # A aprovação de reprovado ainda não tem transição.
         self.assertEqual(transicoes, {
             (None, "RASCUNHO", "CRIACAO"),
             (None, "DEFINICAO_TECNICA", "CRIACAO"),
@@ -512,6 +511,8 @@ class RegistrarTransicaoTests(HistoricoTestCase):
             ("A_ENVIAR", "A_ENVIAR", "REATIVACAO"),
             ("AGUARDANDO_APROVACAO", "A_ENVIAR", "REATIVACAO"),
             ("AGUARDANDO_APROVACAO", "AGUARDANDO_APROVACAO", "REATIVACAO"),
+            ("REPROVADO", "APROVADO", "APROVACAO_APOS_REPROVACAO"),
+            ("REPROVADO", "A_ENVIAR", "REATIVACAO"),
         })
 
     def test_permissoes_do_mapa_existem(self):
@@ -578,11 +579,11 @@ class RegistrarTransicaoTests(HistoricoTestCase):
                 "A_ENVIAR -> AGUARDANDO_APROVACAO (REATIVACAO)",
             ),
             (
-                "aprovação de reprovado, ainda reservada",
+                "decisão normal sobre reprovado",
                 self.criar_reprovado,
                 StatusOrcamentoEnum.APROVADO,
-                AcaoHistoricoOrcamentoEnum.APROVACAO_APOS_REPROVACAO,
-                "REPROVADO -> APROVADO (APROVACAO_APOS_REPROVACAO)",
+                AcaoHistoricoOrcamentoEnum.DECISAO,
+                "REPROVADO -> APROVADO (DECISAO)",
             ),
         ]
 

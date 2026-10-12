@@ -109,6 +109,20 @@ TRANSICOES_PERMITIDAS = {
         StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
         AcaoHistoricoOrcamentoEnum.REATIVACAO,
     ): "orcamentos.reativar_orcamento",
+
+    # Aprovação de orçamento reprovado, quando o cliente volta atrás. Se
+    # a proposta venceu e algum preço mudou, o orçamento volta para
+    # A_ENVIAR, como na reativação, para a proposta ser reenviada.
+    (
+        StatusOrcamentoEnum.REPROVADO,
+        StatusOrcamentoEnum.APROVADO,
+        AcaoHistoricoOrcamentoEnum.APROVACAO_APOS_REPROVACAO,
+    ): "orcamentos.decidir_orcamento",
+    (
+        StatusOrcamentoEnum.REPROVADO,
+        StatusOrcamentoEnum.A_ENVIAR,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+    ): "orcamentos.decidir_orcamento",
 }
 
 
@@ -223,7 +237,7 @@ def registrar_aprovacao(
     )
 
 
-def calcular_reativacao(orcamento, bloquear=False):
+def calcular_reativacao(orcamento, bloquear=False, renovar=True):
     """
     Calcula, sem gravar, os preços, o total e a validade da reativação.
 
@@ -233,6 +247,9 @@ def calcular_reativacao(orcamento, bloquear=False):
     mantêm o valor da precificação. O tipo considerado é o do item, não
     o do catálogo. Com ``bloquear``, os itens e os serviços ficam
     bloqueados até o fim da transação.
+
+    Sem ``renovar``, a proposta continua como está: o catálogo não é
+    consultado, e os preços, o total e a validade não mudam.
     """
     itens = orcamento.itens.select_related("servico")
 
@@ -245,7 +262,7 @@ def calcular_reativacao(orcamento, bloquear=False):
 
     for item in itens:
         if item.tipo_preco == TipoPrecoItemOrcamentoEnum.FIXO.value:
-            dados_item = _calcular_item_fixo(item)
+            dados_item = _calcular_item_fixo(item, renovar)
 
             itens_fixos.append(dados_item)
             valor_total_novo += dados_item["subtotal_novo"]
@@ -266,7 +283,18 @@ def calcular_reativacao(orcamento, bloquear=False):
 
         valor_total_novo += item.subtotal
 
+    if renovar:
+        data_validade_nova = (
+            timezone.localdate()
+            + timedelta(days=DIAS_VALIDADE_ORCAMENTO)
+        )
+
+    else:
+        valor_total_novo = orcamento.valor_total
+        data_validade_nova = orcamento.data_validade
+
     return {
+        "renovar": renovar,
         "itens_fixos": itens_fixos,
         "itens_avaliacao": itens_avaliacao,
         "precos_alterados": any(
@@ -276,17 +304,18 @@ def calcular_reativacao(orcamento, bloquear=False):
         "valor_total_atual": orcamento.valor_total,
         "valor_total_novo": valor_total_novo,
         "data_validade_atual": orcamento.data_validade,
-        "data_validade_nova": (
-            timezone.localdate()
-            + timedelta(days=DIAS_VALIDADE_ORCAMENTO)
-        ),
+        "data_validade_nova": data_validade_nova,
     }
 
 
-def _calcular_item_fixo(item):
-    servico = item.servico
+def _calcular_item_fixo(item, renovar=True):
+    # Sem renovação, o catálogo não é consultado e o preço fica o mesmo.
+    servico = item.servico if renovar else None
 
-    if not servico.ativo:
+    if servico is None:
+        aviso = None
+
+    elif not servico.ativo:
         aviso = AvisoReativacaoItemEnum.SERVICO_INATIVO
 
     elif (
@@ -301,7 +330,7 @@ def _calcular_item_fixo(item):
 
     preco_novo = (
         item.preco_unitario
-        if aviso is not None
+        if servico is None or aviso is not None
         else servico.preco
     )
 
@@ -313,7 +342,11 @@ def _calcular_item_fixo(item):
         "unidade_medida": item.unidade_medida,
         "quantidade": item.quantidade,
         "preco_unitario_atual": item.preco_unitario,
-        "preco_unitario_catalogo": servico.preco,
+        "preco_unitario_catalogo": (
+            servico.preco
+            if servico is not None
+            else None
+        ),
         "preco_unitario_novo": preco_novo,
         "subtotal_atual": item.subtotal,
         "subtotal_novo": _calcular_subtotal(
@@ -480,6 +513,108 @@ def _limpar_envio(orcamento):
         "enviado_em",
         "enviado_por",
     ]
+
+
+def proposta_vencida(orcamento):
+    """
+    Se a data de hoje já passou da validade da proposta, em qualquer
+    status. ``Orcamento.esta_vencido`` só considera A_ENVIAR e
+    AGUARDANDO_APROVACAO; a aprovação de orçamento reprovado usa esta.
+    """
+    return timezone.localdate() > orcamento.data_validade
+
+
+def calcular_aprovacao_de_reprovado(orcamento, bloquear=False):
+    """
+    Calcula, sem gravar, a aprovação de um orçamento reprovado.
+
+    Com a proposta vencida, é o cálculo da reativação. Dentro da
+    validade, a proposta continua valendo: o catálogo não é consultado,
+    e os preços, o total e a validade ficam como estão.
+    """
+    return calcular_reativacao(
+        orcamento,
+        bloquear=bloquear,
+        renovar=proposta_vencida(orcamento)
+    )
+
+
+def status_apos_aprovacao_de_reprovado(calculo):
+    """
+    Status depois da aprovação de um reprovado: A_ENVIAR se a proposta
+    venceu e algum preço mudou, porque ela precisa ser reenviada; senão,
+    APROVADO.
+    """
+    if calculo["precos_alterados"]:
+        return StatusOrcamentoEnum.A_ENVIAR
+
+    return StatusOrcamentoEnum.APROVADO
+
+
+@transaction.atomic
+def aplicar_aprovacao_de_reprovado(orcamento, calculo, usuario, motivo):
+    """
+    Grava a aprovação calculada por ``calcular_aprovacao_de_reprovado``.
+
+    Dentro da validade, só a decisão muda. Com a proposta vencida, os
+    preços, o total, a data da proposta e a validade são renovados como
+    na reativação. Se algum preço mudou, o orçamento volta para
+    A_ENVIAR, para a proposta ser reenviada, e os dados da decisão e do
+    envio são limpos; eles continuam nos registros da decisão e do
+    envio, no histórico. Senão, o orçamento é aprovado pela mesma rotina
+    da aprovação normal.
+
+    As validações ficam nos serializers. O cálculo deve ter sido feito
+    na mesma transação, com o orçamento bloqueado.
+    """
+    if calculo["renovar"]:
+        campos_alterados, dados = _aplicar_valores_reativacao(
+            orcamento,
+            calculo
+        )
+
+    else:
+        campos_alterados, dados = [], {}
+
+    orcamento.motivo_reprovacao = ""
+    orcamento.descricao_motivo_reprovacao = ""
+
+    campos_alterados += [
+        "motivo_reprovacao",
+        "descricao_motivo_reprovacao",
+    ]
+
+    if (
+        status_apos_aprovacao_de_reprovado(calculo)
+        is StatusOrcamentoEnum.A_ENVIAR
+    ):
+        orcamento.decisao_em = None
+        orcamento.decisao_registrada_por = None
+
+        campos_alterados += [
+            "decisao_em",
+            "decisao_registrada_por",
+            *_limpar_envio(orcamento),
+        ]
+
+        return registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.A_ENVIAR,
+            AcaoHistoricoOrcamentoEnum.REATIVACAO,
+            usuario,
+            campos_alterados=campos_alterados,
+            motivo=motivo,
+            dados=dados
+        )
+
+    return registrar_aprovacao(
+        orcamento,
+        usuario,
+        AcaoHistoricoOrcamentoEnum.APROVACAO_APOS_REPROVACAO,
+        campos_alterados=campos_alterados,
+        motivo=motivo,
+        dados=dados
+    )
 
 
 def _data_hora_local(valor):
