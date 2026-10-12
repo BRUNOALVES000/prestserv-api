@@ -1,10 +1,20 @@
+from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
 from django.db import transaction
+from django.utils import timezone
 
 from .enums import (
     AcaoHistoricoOrcamentoEnum,
+    AvisoReativacaoItemEnum,
     StatusOrcamentoEnum,
+    TipoPrecoItemOrcamentoEnum,
 )
 from .models import HistoricoOrcamento
+
+
+# Validade da proposta, em dias, contada da data da proposta.
+DIAS_VALIDADE_ORCAMENTO = 10
 
 
 # Transições de status permitidas, no formato
@@ -81,6 +91,24 @@ TRANSICOES_PERMITIDAS = {
         StatusOrcamentoEnum.REPROVADO,
         AcaoHistoricoOrcamentoEnum.DECISAO,
     ): "orcamentos.decidir_orcamento",
+
+    # Reativação de orçamento vencido: mantém o status ou, se algum
+    # preço mudar, volta para A_ENVIAR para a proposta ser reenviada.
+    (
+        StatusOrcamentoEnum.A_ENVIAR,
+        StatusOrcamentoEnum.A_ENVIAR,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+    ): "orcamentos.reativar_orcamento",
+    (
+        StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
+        StatusOrcamentoEnum.A_ENVIAR,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+    ): "orcamentos.reativar_orcamento",
+    (
+        StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
+        StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+    ): "orcamentos.reativar_orcamento",
 }
 
 
@@ -159,3 +187,246 @@ def registrar_transicao(
         motivo=motivo,
         dados=dados or {},
     )
+
+
+def calcular_reativacao(orcamento, bloquear=False):
+    """
+    Calcula, sem gravar, os preços, o total e a validade da reativação.
+
+    Os itens FIXO passam para o preço atual do catálogo, exceto quando o
+    serviço está inativo, deixou de ser FIXO ou mudou de unidade: nesses
+    casos, o item mantém o preço e recebe um aviso. Os itens AVALIACAO
+    mantêm o valor da precificação. O tipo considerado é o do item, não
+    o do catálogo. Com ``bloquear``, os itens e os serviços ficam
+    bloqueados até o fim da transação.
+    """
+    itens = orcamento.itens.select_related("servico")
+
+    if bloquear:
+        itens = itens.select_for_update()
+
+    itens_fixos = []
+    itens_avaliacao = []
+    valor_total_novo = Decimal("0.00")
+
+    for item in itens:
+        if item.tipo_preco == TipoPrecoItemOrcamentoEnum.FIXO.value:
+            dados_item = _calcular_item_fixo(item)
+
+            itens_fixos.append(dados_item)
+            valor_total_novo += dados_item["subtotal_novo"]
+
+            continue
+
+        itens_avaliacao.append({
+            "item": item,
+            "id": item.id,
+            "servico": item.servico_id,
+            "nome_servico": item.nome_servico,
+            "descricao_comercial": item.descricao_comercial,
+            "unidade_medida": item.unidade_medida,
+            "quantidade": item.quantidade,
+            "preco_unitario": item.preco_unitario,
+            "subtotal": item.subtotal,
+        })
+
+        valor_total_novo += item.subtotal
+
+    return {
+        "itens_fixos": itens_fixos,
+        "itens_avaliacao": itens_avaliacao,
+        "precos_alterados": any(
+            dados_item["preco_alterado"]
+            for dados_item in itens_fixos
+        ),
+        "valor_total_atual": orcamento.valor_total,
+        "valor_total_novo": valor_total_novo,
+        "data_validade_atual": orcamento.data_validade,
+        "data_validade_nova": (
+            timezone.localdate()
+            + timedelta(days=DIAS_VALIDADE_ORCAMENTO)
+        ),
+    }
+
+
+def _calcular_item_fixo(item):
+    servico = item.servico
+
+    if not servico.ativo:
+        aviso = AvisoReativacaoItemEnum.SERVICO_INATIVO
+
+    elif (
+        servico.tipo_preco != TipoPrecoItemOrcamentoEnum.FIXO.value
+        or servico.preco is None
+        or servico.unidade_medida != item.unidade_medida
+    ):
+        aviso = AvisoReativacaoItemEnum.SERVICO_INCOMPATIVEL
+
+    else:
+        aviso = None
+
+    preco_novo = (
+        item.preco_unitario
+        if aviso is not None
+        else servico.preco
+    )
+
+    return {
+        "item": item,
+        "id": item.id,
+        "servico": item.servico_id,
+        "nome_servico": item.nome_servico,
+        "unidade_medida": item.unidade_medida,
+        "quantidade": item.quantidade,
+        "preco_unitario_atual": item.preco_unitario,
+        "preco_unitario_catalogo": servico.preco,
+        "preco_unitario_novo": preco_novo,
+        "subtotal_atual": item.subtotal,
+        "subtotal_novo": _calcular_subtotal(
+            item.quantidade,
+            preco_novo
+        ),
+        "preco_alterado": preco_novo != item.preco_unitario,
+        "aviso": aviso.value if aviso is not None else None,
+    }
+
+
+def _calcular_subtotal(quantidade, preco_unitario):
+    # Mesmo arredondamento de ItemOrcamento.subtotal, para o total
+    # continuar igual à soma dos itens.
+    return (
+        quantidade
+        * preco_unitario
+    ).quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP
+    )
+
+
+def status_apos_reativacao(orcamento, calculo):
+    """
+    Status depois da reativação: A_ENVIAR se algum preço mudou, porque a
+    proposta precisa ser reenviada; senão, o status atual.
+    """
+    if calculo["precos_alterados"]:
+        return StatusOrcamentoEnum.A_ENVIAR
+
+    return StatusOrcamentoEnum(orcamento.status)
+
+
+@transaction.atomic
+def aplicar_reativacao(orcamento, calculo, usuario, motivo):
+    """
+    Grava a reativação calculada por ``calcular_reativacao``.
+
+    Atualiza os preços alterados, regrava o total, a data da proposta
+    (``concluido_em``) e a validade e registra a transição no histórico,
+    com os valores anteriores e os novos. Se o orçamento volta de
+    AGUARDANDO_APROVACAO para A_ENVIAR, os dados do envio anterior são
+    limpos; eles continuam no registro do envio, no histórico.
+
+    As validações ficam nos serializers. O cálculo deve ter sido feito
+    na mesma transação, com o orçamento bloqueado.
+    """
+    itens_atualizados = []
+    itens_mantidos = []
+
+    for dados_item in calculo["itens_fixos"]:
+        item = dados_item["item"]
+
+        if dados_item["preco_alterado"]:
+            item.preco_unitario = dados_item["preco_unitario_novo"]
+
+            item.save(
+                update_fields=[
+                    "preco_unitario",
+                ]
+            )
+
+            itens_atualizados.append({
+                "id": item.id,
+                "servico": item.servico_id,
+                "nome_servico": item.nome_servico,
+                "preco_unitario_anterior": (
+                    dados_item["preco_unitario_atual"]
+                ),
+                "preco_unitario_novo": (
+                    dados_item["preco_unitario_novo"]
+                ),
+            })
+
+        elif dados_item["aviso"] is not None:
+            itens_mantidos.append({
+                "id": item.id,
+                "servico": item.servico_id,
+                "nome_servico": item.nome_servico,
+                "preco_unitario": item.preco_unitario,
+                "aviso": dados_item["aviso"],
+            })
+
+    status_anterior = StatusOrcamentoEnum(orcamento.status)
+    status_novo = status_apos_reativacao(orcamento, calculo)
+
+    concluido_em_anterior = orcamento.concluido_em
+    data_validade_anterior = orcamento.data_validade
+    valor_total_anterior = orcamento.valor_total
+
+    agora = timezone.now()
+
+    orcamento.valor_total = calculo["valor_total_novo"]
+    orcamento.concluido_em = agora
+    orcamento.data_validade = (
+        timezone.localdate(agora)
+        + timedelta(days=DIAS_VALIDADE_ORCAMENTO)
+    )
+
+    campos_alterados = [
+        "valor_total",
+        "concluido_em",
+        "data_validade",
+    ]
+
+    if (
+        status_anterior is StatusOrcamentoEnum.AGUARDANDO_APROVACAO
+        and status_novo is StatusOrcamentoEnum.A_ENVIAR
+    ):
+        orcamento.forma_envio = ""
+        orcamento.email_envio = ""
+        orcamento.enviado_em = None
+        orcamento.enviado_por = None
+
+        campos_alterados += [
+            "forma_envio",
+            "email_envio",
+            "enviado_em",
+            "enviado_por",
+        ]
+
+    return registrar_transicao(
+        orcamento,
+        status_novo,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+        usuario,
+        campos_alterados=campos_alterados,
+        motivo=motivo,
+        dados={
+            "concluido_em_anterior": _data_hora_local(
+                concluido_em_anterior
+            ),
+            "concluido_em_novo": _data_hora_local(agora),
+            "data_validade_anterior": data_validade_anterior,
+            "data_validade_nova": orcamento.data_validade,
+            "valor_total_anterior": valor_total_anterior,
+            "valor_total_novo": orcamento.valor_total,
+            "itens_atualizados": itens_atualizados,
+            "itens_mantidos": itens_mantidos,
+        }
+    )
+
+
+def _data_hora_local(valor):
+    # Texto no fuso local, como as datas e horas das respostas da API.
+    if valor is None:
+        return None
+
+    return timezone.localtime(valor).isoformat()

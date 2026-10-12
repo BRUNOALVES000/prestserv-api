@@ -53,8 +53,14 @@ class AcaoHistoricoOrcamentoEnum(Enum):
     REATRIBUICAO_AVALIADOR = "REATRIBUICAO_AVALIADOR"
     ENVIO = "ENVIO"
     DECISAO = "DECISAO"
-
-    # Reservadas para a reativação de orçamento vencido e a aprovação
-    # de orçamento reprovado; ainda não há transição que as use.
     REATIVACAO = "REATIVACAO"
+
+    # Reservada para a aprovação de orçamento reprovado; ainda não há
+    # transição que a use.
     APROVACAO_APOS_REPROVACAO = "APROVACAO_APOS_REPROVACAO"
+
+
+# Motivo pelo qual um item FIXO mantém o preço na reativação.
+class AvisoReativacaoItemEnum(Enum):
+    SERVICO_INATIVO = "SERVICO_INATIVO"
+    SERVICO_INCOMPATIVEL = "SERVICO_INCOMPATIVEL"

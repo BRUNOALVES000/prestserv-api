@@ -17,7 +17,10 @@ from .enums import (
     UnidadeMedidaEnum,
     FormaEnvioOrcamentoEnum
 )
-from .fluxo import registrar_transicao
+from .fluxo import (
+    DIAS_VALIDADE_ORCAMENTO,
+    registrar_transicao,
+)
 from .models import (
     ItemOrcamento,
     Orcamento,
@@ -37,8 +40,6 @@ CARGOS_AVALIADOR_PERMITIDOS = frozenset({
     CargoAcessoEnum.TECNICO.value,
     CargoAcessoEnum.GESTOR.value,
 })
-
-DIAS_VALIDADE_ORCAMENTO = 10
 
 VALOR_MAXIMO_ORCAMENTO = Decimal("99999999.99")
 
