@@ -99,7 +99,8 @@ class AprovarOrcamentoTests(DecisaoTestCase):
         self.assertNaoDecidiu()
 
     def test_status_errado_vem_antes_da_permissao(self):
-        # APROVADO e REPROVADO são finais: não há volta de status.
+        # Para a decisão normal (aprovar e reprovar), APROVADO e REPROVADO
+        # são finais. O reprovado tem uma rota própria de aprovação.
         for status, orcamento_id in self.orcamentos_fora_de_aguardando().items():
             for usuario in (self.usuario_decisao, self.usuario_sem_permissao):
                 with self.subTest(status=status, usuario=usuario.username):
