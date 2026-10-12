@@ -417,14 +417,19 @@ class ReativacaoOrcamentoMixin(
             bloquear=bloquear
         )
 
+        self._validar_limite_reativacao(
+            calculo
+        )
+
+        return calculo
+
+    def _validar_limite_reativacao(self, calculo):
         if (calculo["valor_total_novo"] > VALOR_MAXIMO_ORCAMENTO):
             raise serializers.ValidationError(
                 "Com os preços atuais do catálogo, o valor total "
                 "do orçamento ultrapassaria o limite permitido "
                 "de R$ 99.999.999,99."
             )
-
-        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:

@@ -362,6 +362,40 @@ def aplicar_reativacao(orcamento, calculo, usuario, motivo):
     As validações ficam nos serializers. O cálculo deve ter sido feito
     na mesma transação, com o orçamento bloqueado.
     """
+    status_anterior = StatusOrcamentoEnum(orcamento.status)
+    status_novo = status_apos_reativacao(orcamento, calculo)
+
+    campos_alterados, dados = _aplicar_valores_reativacao(
+        orcamento,
+        calculo
+    )
+
+    if (
+        status_anterior is StatusOrcamentoEnum.AGUARDANDO_APROVACAO
+        and status_novo is StatusOrcamentoEnum.A_ENVIAR
+    ):
+        campos_alterados += _limpar_envio(orcamento)
+
+    return registrar_transicao(
+        orcamento,
+        status_novo,
+        AcaoHistoricoOrcamentoEnum.REATIVACAO,
+        usuario,
+        campos_alterados=campos_alterados,
+        motivo=motivo,
+        dados=dados
+    )
+
+
+def _aplicar_valores_reativacao(orcamento, calculo):
+    """
+    Aplica os preços, o total, a data da proposta e a validade
+    calculados.
+
+    Os itens alterados são gravados aqui; os campos do orçamento só são
+    preenchidos e ficam para o save da transição. Devolve esses campos e
+    os dados do histórico, com os valores anteriores e os novos.
+    """
     itens_atualizados = []
     itens_mantidos = []
 
@@ -398,9 +432,6 @@ def aplicar_reativacao(orcamento, calculo, usuario, motivo):
                 "aviso": dados_item["aviso"],
             })
 
-    status_anterior = StatusOrcamentoEnum(orcamento.status)
-    status_novo = status_apos_reativacao(orcamento, calculo)
-
     concluido_em_anterior = orcamento.concluido_em
     data_validade_anterior = orcamento.data_validade
     valor_total_anterior = orcamento.valor_total
@@ -420,42 +451,35 @@ def aplicar_reativacao(orcamento, calculo, usuario, motivo):
         "data_validade",
     ]
 
-    if (
-        status_anterior is StatusOrcamentoEnum.AGUARDANDO_APROVACAO
-        and status_novo is StatusOrcamentoEnum.A_ENVIAR
-    ):
-        orcamento.forma_envio = ""
-        orcamento.email_envio = ""
-        orcamento.enviado_em = None
-        orcamento.enviado_por = None
+    dados = {
+        "concluido_em_anterior": _data_hora_local(
+            concluido_em_anterior
+        ),
+        "concluido_em_novo": _data_hora_local(agora),
+        "data_validade_anterior": data_validade_anterior,
+        "data_validade_nova": orcamento.data_validade,
+        "valor_total_anterior": valor_total_anterior,
+        "valor_total_novo": orcamento.valor_total,
+        "itens_atualizados": itens_atualizados,
+        "itens_mantidos": itens_mantidos,
+    }
 
-        campos_alterados += [
-            "forma_envio",
-            "email_envio",
-            "enviado_em",
-            "enviado_por",
-        ]
+    return campos_alterados, dados
 
-    return registrar_transicao(
-        orcamento,
-        status_novo,
-        AcaoHistoricoOrcamentoEnum.REATIVACAO,
-        usuario,
-        campos_alterados=campos_alterados,
-        motivo=motivo,
-        dados={
-            "concluido_em_anterior": _data_hora_local(
-                concluido_em_anterior
-            ),
-            "concluido_em_novo": _data_hora_local(agora),
-            "data_validade_anterior": data_validade_anterior,
-            "data_validade_nova": orcamento.data_validade,
-            "valor_total_anterior": valor_total_anterior,
-            "valor_total_novo": orcamento.valor_total,
-            "itens_atualizados": itens_atualizados,
-            "itens_mantidos": itens_mantidos,
-        }
-    )
+
+def _limpar_envio(orcamento):
+    # Os dados do envio continuam no registro do envio, no histórico.
+    orcamento.forma_envio = ""
+    orcamento.email_envio = ""
+    orcamento.enviado_em = None
+    orcamento.enviado_por = None
+
+    return [
+        "forma_envio",
+        "email_envio",
+        "enviado_em",
+        "enviado_por",
+    ]
 
 
 def _data_hora_local(valor):
