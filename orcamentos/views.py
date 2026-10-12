@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from config.permissoes import PermissaoPadraoGlobal
 
-from .enums import FormaEnvioOrcamentoEnum
+from .enums import FormaEnvioOrcamentoEnum, StatusOrcamentoEnum
 from .models import (
     HistoricoOrcamento,
     Orcamento,
@@ -32,6 +32,7 @@ from .serializers import (
     PreviaReativacaoSerializer,
     ReativarOrcamentoSerializer,
     HistoricoOrcamentoLeituraSerializer,
+    AprovarOrcamentoReprovadoSerializer,
 )
 
 
@@ -722,6 +723,70 @@ class OrcamentoReativarView(
                     "Orçamento reativado "
                     "com sucesso."
                 ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoAprovarReprovadoView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = AprovarOrcamentoReprovadoSerializer(
+            orcamento,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        # Se algum preço mudou, a proposta precisa ser reenviada antes
+        # da decisão.
+        if (
+            orcamento.status
+            == StatusOrcamentoEnum.A_ENVIAR.value
+        ):
+            detail = (
+                "Os preços do orçamento foram atualizados. "
+                "Reenvie a proposta ao cliente antes de "
+                "registrar a aprovação."
+            )
+
+        else:
+            detail = "Orçamento aprovado com sucesso."
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": detail,
             },
             status=status.HTTP_200_OK
         )

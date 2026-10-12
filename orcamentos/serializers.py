@@ -19,10 +19,13 @@ from .enums import (
 )
 from .fluxo import (
     DIAS_VALIDADE_ORCAMENTO,
+    aplicar_aprovacao_de_reprovado,
     aplicar_reativacao,
+    calcular_aprovacao_de_reprovado,
     calcular_reativacao,
     registrar_aprovacao,
     registrar_transicao,
+    status_apos_aprovacao_de_reprovado,
     status_apos_reativacao,
 )
 from .models import (
@@ -430,6 +433,41 @@ class ReativacaoOrcamentoMixin(
                 "do orçamento ultrapassaria o limite permitido "
                 "de R$ 99.999.999,99."
             )
+
+
+class AprovacaoOrcamentoReprovadoMixin(
+    ReativacaoOrcamentoMixin
+):
+    def _validar_reprovado_aprovavel(self, orcamento):
+        if (orcamento.status != StatusOrcamentoEnum.REPROVADO.value):
+            raise serializers.ValidationError(
+                "Somente orçamentos com status Reprovado podem ser "
+                "aprovados por esta operação."
+            )
+
+        if orcamento.data_validade is None:
+            raise serializers.ValidationError(
+                "O orçamento não possui data de validade definida."
+            )
+
+        self._validar_cliente_ativo(
+            orcamento
+        )
+
+    def _calcular_aprovacao_de_reprovado(self, orcamento, bloquear=False):
+        calculo = calcular_aprovacao_de_reprovado(
+            orcamento,
+            bloquear=bloquear
+        )
+
+        # Dentro da validade, o catálogo não é consultado e o total não
+        # muda.
+        if calculo["renovar"]:
+            self._validar_limite_reativacao(
+                calculo
+            )
+
+        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -3886,34 +3924,50 @@ class PreviaReativacaoLeituraSerializer(
 
 
 class PreviaReativacaoSerializer(
-    ReativacaoOrcamentoMixin,
+    AprovacaoOrcamentoReprovadoMixin,
     serializers.Serializer
 ):
     """
-    Confere se o orçamento pode ser reativado e calcula a prévia, sem
-    gravar. A permissão própria e o motivo só são exigidos na
-    reativação.
+    Confere se o orçamento pode ser reativado ou, se estiver reprovado,
+    aprovado, e calcula a prévia, sem gravar. A permissão própria e o
+    motivo só são exigidos na confirmação.
     """
 
     def validate(self, dados):
         orcamento = self.instance
 
-        self._validar_orcamento_reativavel(
-            orcamento
-        )
+        if (orcamento.status == StatusOrcamentoEnum.REPROVADO.value):
+            self._validar_reprovado_aprovavel(
+                orcamento
+            )
 
-        calculo = self._calcular_reativacao(
-            orcamento
-        )
+            calculo = self._calcular_aprovacao_de_reprovado(
+                orcamento
+            )
+
+            status_resultante = status_apos_aprovacao_de_reprovado(
+                calculo
+            )
+
+        else:
+            self._validar_orcamento_reativavel(
+                orcamento
+            )
+
+            calculo = self._calcular_reativacao(
+                orcamento
+            )
+
+            status_resultante = status_apos_reativacao(
+                orcamento,
+                calculo
+            )
 
         self.previa = {
             **calculo,
             "id": orcamento.id,
             "status_atual": orcamento.status,
-            "status_resultante": status_apos_reativacao(
-                orcamento,
-                calculo
-            ).value,
+            "status_resultante": status_resultante.value,
         }
 
         return dados
@@ -3966,6 +4020,63 @@ class ReativarOrcamentoSerializer(
         )
 
         aplicar_reativacao(
+            orcamento,
+            calculo,
+            self.context["request"].user,
+            validated_data["motivo"]
+        )
+
+        return orcamento
+
+
+class AprovarOrcamentoReprovadoSerializer(
+    AprovacaoOrcamentoReprovadoMixin,
+    ValidacaoUsuarioDecisaoMixin,
+    serializers.Serializer
+):
+    motivo = serializers.CharField(
+        max_length=500,
+        allow_blank=False,
+        trim_whitespace=True
+    )
+
+    def validate(self, dados):
+        self._validar_reprovado_aprovavel(
+            self.instance
+        )
+
+        self._validar_usuario_decisao()
+
+        self._calcular_aprovacao_de_reprovado(
+            self.instance
+        )
+
+        return dados
+
+    @transaction.atomic
+    def update(
+        self,
+        instance,
+        validated_data
+    ):
+        orcamento = (
+            Orcamento.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        self._validar_reprovado_aprovavel(
+            orcamento
+        )
+
+        self._validar_usuario_decisao()
+
+        calculo = self._calcular_aprovacao_de_reprovado(
+            orcamento,
+            bloquear=True
+        )
+
+        aplicar_aprovacao_de_reprovado(
             orcamento,
             calculo,
             self.context["request"].user,

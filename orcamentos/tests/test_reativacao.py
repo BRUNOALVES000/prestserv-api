@@ -392,8 +392,6 @@ class PreviaReativacaoTests(ReativacaoTestCase):
         a_enviar = self.criar_a_enviar()
         aprovado = self.criar_aguardando_aprovacao()
         self.aprovar(aprovado)
-        reprovado = self.criar_aguardando_aprovacao()
-        self.reprovar(reprovado)
         validade = self.recarregar(a_enviar).data_validade
         depois = instante_local(validade + timedelta(days=1))
 
@@ -418,7 +416,6 @@ class PreviaReativacaoTests(ReativacaoTestCase):
                 MENSAGEM_STATUS,
             ),
             ("APROVADO", aprovado, depois, MENSAGEM_STATUS),
-            ("REPROVADO", reprovado, depois, MENSAGEM_STATUS),
         ]
 
         for descricao, orcamento_id, instante, mensagem in casos:
