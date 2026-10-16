@@ -45,3 +45,21 @@ class UnidadeMedidaEnum(Enum):
 class FormaEnvioOrcamentoEnum(Enum):
     EMAIL = "EMAIL"
     MANUAL = "MANUAL"
+
+
+class AcaoHistoricoOrcamentoEnum(Enum):
+    CRIACAO = "CRIACAO"
+    AVANCO = "AVANCO"
+    REATRIBUICAO_AVALIADOR = "REATRIBUICAO_AVALIADOR"
+    ENVIO = "ENVIO"
+    DECISAO = "DECISAO"
+    REATIVACAO = "REATIVACAO"
+
+    # Aprovação de orçamento reprovado, quando o cliente volta atrás.
+    APROVACAO_APOS_REPROVACAO = "APROVACAO_APOS_REPROVACAO"
+
+
+# Motivo pelo qual um item FIXO mantém o preço na reativação.
+class AvisoReativacaoItemEnum(Enum):
+    SERVICO_INATIVO = "SERVICO_INATIVO"
+    SERVICO_INCOMPATIVEL = "SERVICO_INCOMPATIVEL"

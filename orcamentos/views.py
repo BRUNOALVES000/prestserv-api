@@ -6,8 +6,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from config.permissoes import PermissaoPadraoGlobal
 
-from .enums import FormaEnvioOrcamentoEnum
-from .models import Orcamento, ReatribuicaoAvaliadorOrcamento
+from .enums import FormaEnvioOrcamentoEnum, StatusOrcamentoEnum
+from .models import (
+    HistoricoOrcamento,
+    Orcamento,
+    ReatribuicaoAvaliadorOrcamento,
+)
 from .pdfs import gerar_pdf_orcamento
 from .emails import enviar_orcamento_email
 from .serializers import (
@@ -24,6 +28,11 @@ from .serializers import (
     RegistrarEnvioSerializer,
     AprovarOrcamentoSerializer,
     ReprovarOrcamentoSerializer,
+    PreviaReativacaoLeituraSerializer,
+    PreviaReativacaoSerializer,
+    ReativarOrcamentoSerializer,
+    HistoricoOrcamentoLeituraSerializer,
+    AprovarOrcamentoReprovadoSerializer,
 )
 
 
@@ -617,5 +626,213 @@ class OrcamentoReprovarView(
                     "com sucesso."
                 ),
             },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoPreviaReativacaoView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = PreviaReativacaoSerializer(
+            orcamento,
+            data={},
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        return Response(
+            PreviaReativacaoLeituraSerializer(
+                serializer.previa
+            ).data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoReativarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = ReativarOrcamentoSerializer(
+            orcamento,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": (
+                    "Orçamento reativado "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoAprovarReprovadoView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .select_related(
+            "cliente"
+        )
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = AprovarOrcamentoReprovadoSerializer(
+            orcamento,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        orcamento = serializer.save()
+
+        # Se algum preço mudou, a proposta precisa ser reenviada antes
+        # da decisão.
+        if (
+            orcamento.status
+            == StatusOrcamentoEnum.A_ENVIAR.value
+        ):
+            detail = (
+                "Os preços do orçamento foram atualizados. "
+                "Reenvie a proposta ao cliente antes de "
+                "registrar a aprovação."
+            )
+
+        else:
+            detail = "Orçamento aprovado com sucesso."
+
+        return Response(
+            {
+                "id": orcamento.id,
+                "status": orcamento.status,
+                "detail": detail,
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoHistoricoView(
+    APIView
+):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        orcamento = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        registros = (
+            HistoricoOrcamento.objects
+            .select_related(
+                "usuario__colaborador"
+            )
+            .filter(
+                orcamento=orcamento
+            )
+        )
+
+        serializer = HistoricoOrcamentoLeituraSerializer(
+            registros,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
             status=status.HTTP_200_OK
         )

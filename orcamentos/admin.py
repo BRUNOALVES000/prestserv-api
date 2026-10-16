@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import (
+    HistoricoOrcamento,
     ItemOrcamento,
     Orcamento,
     ReatribuicaoAvaliadorOrcamento,
@@ -152,3 +153,50 @@ class ReatribuicaoAvaliadorOrcamentoAdmin(
         "data_nova",
         "alterado_em",
     )
+
+
+@admin.register(HistoricoOrcamento)
+class HistoricoOrcamentoAdmin(
+    admin.ModelAdmin
+):
+    list_display = (
+        "id",
+        "orcamento",
+        "acao",
+        "status_anterior",
+        "status_novo",
+        "usuario",
+        "registrado_em",
+    )
+
+    list_filter = (
+        "acao",
+        "status_novo",
+        "registrado_em",
+    )
+
+    search_fields = (
+        "orcamento__id",
+        "usuario__username",
+        "usuario__first_name",
+    )
+
+    readonly_fields = (
+        "orcamento",
+        "status_anterior",
+        "status_novo",
+        "acao",
+        "usuario",
+        "registrado_em",
+        "motivo",
+        "dados",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

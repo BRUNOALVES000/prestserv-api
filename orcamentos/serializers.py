@@ -9,6 +9,7 @@ from colaboradores.enums import CargoAcessoEnum
 from colaboradores.models import Colaborador
 from servicos.models import Servico
 from .enums import (
+    AcaoHistoricoOrcamentoEnum,
     MotivoRascunhoEnum,
     MotivoReprovacaoEnum,
     StatusOrcamentoEnum,
@@ -16,7 +17,19 @@ from .enums import (
     UnidadeMedidaEnum,
     FormaEnvioOrcamentoEnum
 )
+from .fluxo import (
+    DIAS_VALIDADE_ORCAMENTO,
+    aplicar_aprovacao_de_reprovado,
+    aplicar_reativacao,
+    calcular_aprovacao_de_reprovado,
+    calcular_reativacao,
+    registrar_aprovacao,
+    registrar_transicao,
+    status_apos_aprovacao_de_reprovado,
+    status_apos_reativacao,
+)
 from .models import (
+    HistoricoOrcamento,
     ItemOrcamento,
     Orcamento,
     ReatribuicaoAvaliadorOrcamento,
@@ -35,8 +48,6 @@ CARGOS_AVALIADOR_PERMITIDOS = frozenset({
     CargoAcessoEnum.TECNICO.value,
     CargoAcessoEnum.GESTOR.value,
 })
-
-DIAS_VALIDADE_ORCAMENTO = 10
 
 VALOR_MAXIMO_ORCAMENTO = Decimal("99999999.99")
 
@@ -292,7 +303,24 @@ class PrazoValidadeOrcamentoMixin:
         )
 
 
-class DecisaoOrcamentoMixin:
+class ValidacaoUsuarioDecisaoMixin:
+    def _validar_usuario_decisao(self):
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.decidir_orcamento"
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para registrar a decisão do orçamento."
+            )
+
+
+class DecisaoOrcamentoMixin(
+    ValidacaoUsuarioDecisaoMixin
+):
     def _validar_decisao_orcamento(self, orcamento):
         if (orcamento.status != StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value):
             raise serializers.ValidationError(
@@ -310,17 +338,7 @@ class DecisaoOrcamentoMixin:
                 "receber uma decisão."
             )
 
-        request = self.context[
-            "request"
-        ]
-
-        if not request.user.has_perm(
-            "orcamentos.decidir_orcamento"
-        ):
-            raise PermissionDenied(
-                "O usuário não possui permissão "
-                "para registrar a decisão do orçamento."
-            )
+        self._validar_usuario_decisao()
 
     def _obter_orcamento_bloqueado_para_decisao(self, instance):
         orcamento = (
@@ -335,12 +353,121 @@ class DecisaoOrcamentoMixin:
 
         return orcamento
 
-    def _aplicar_registro_decisao(self, orcamento, status):
+    def _aplicar_registro_decisao(
+        self,
+        orcamento,
+        status,
+        campos_alterados=(),
+        dados=None
+    ):
         request = self.context["request"]
 
-        orcamento.status = status
         orcamento.decisao_em = timezone.now()
         orcamento.decisao_registrada_por = request.user
+
+        registrar_transicao(
+            orcamento,
+            status,
+            AcaoHistoricoOrcamentoEnum.DECISAO,
+            request.user,
+            campos_alterados=[
+                "decisao_em",
+                "decisao_registrada_por",
+                *campos_alterados,
+            ],
+            dados=dados
+        )
+
+
+class ReativacaoOrcamentoMixin(
+    ValidacaoClienteAtivoOrcamentoMixin
+):
+    def _validar_orcamento_reativavel(self, orcamento):
+        if orcamento.status not in {
+            StatusOrcamentoEnum.A_ENVIAR.value,
+            StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value,
+        }:
+            raise serializers.ValidationError(
+                "Somente orçamentos com status A enviar ou "
+                "Aguardando aprovação podem ser reativados."
+            )
+
+        if not orcamento.esta_vencido:
+            raise serializers.ValidationError(
+                "Somente orçamentos vencidos podem ser reativados."
+            )
+
+        self._validar_cliente_ativo(
+            orcamento
+        )
+
+    def _validar_usuario_reativacao(self):
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.reativar_orcamento"
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para reativar orçamentos."
+            )
+
+    def _calcular_reativacao(self, orcamento, bloquear=False):
+        calculo = calcular_reativacao(
+            orcamento,
+            bloquear=bloquear
+        )
+
+        self._validar_limite_reativacao(
+            calculo
+        )
+
+        return calculo
+
+    def _validar_limite_reativacao(self, calculo):
+        if (calculo["valor_total_novo"] > VALOR_MAXIMO_ORCAMENTO):
+            raise serializers.ValidationError(
+                "Com os preços atuais do catálogo, o valor total "
+                "do orçamento ultrapassaria o limite permitido "
+                "de R$ 99.999.999,99."
+            )
+
+
+class AprovacaoOrcamentoReprovadoMixin(
+    ReativacaoOrcamentoMixin
+):
+    def _validar_reprovado_aprovavel(self, orcamento):
+        if (orcamento.status != StatusOrcamentoEnum.REPROVADO.value):
+            raise serializers.ValidationError(
+                "Somente orçamentos com status Reprovado podem ser "
+                "aprovados por esta operação."
+            )
+
+        if orcamento.data_validade is None:
+            raise serializers.ValidationError(
+                "O orçamento não possui data de validade definida."
+            )
+
+        self._validar_cliente_ativo(
+            orcamento
+        )
+
+    def _calcular_aprovacao_de_reprovado(self, orcamento, bloquear=False):
+        calculo = calcular_aprovacao_de_reprovado(
+            orcamento,
+            bloquear=bloquear
+        )
+
+        # Dentro da validade, o catálogo não é consultado e o total não
+        # muda.
+        if calculo["renovar"]:
+            self._validar_limite_reativacao(
+                calculo
+            )
+
+        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -584,23 +711,24 @@ class ConclusaoComercialOrcamentoMixin(
     CalculoValorTotalMixin,
     PrazoValidadeOrcamentoMixin
 ):
-    def _concluir_orcamento_para_envio(self, orcamento):
+    def _concluir_orcamento_para_envio(self, orcamento, acao):
         valor_total = self._calcular_valor_total(orcamento)
 
         agora = timezone.now()
 
         orcamento.valor_total = valor_total
 
-        orcamento.status = StatusOrcamentoEnum.A_ENVIAR.value
-
         orcamento.concluido_em = agora
 
         orcamento.data_validade = self._calcular_data_validade(agora)
 
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.A_ENVIAR,
+            acao,
+            self.context["request"].user,
+            campos_alterados=[
                 "valor_total",
-                "status",
                 "concluido_em",
                 "data_validade",
                 "motivo_rascunho",
@@ -615,7 +743,7 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
     EnderecoOrcamentoMixin,
     ConclusaoComercialOrcamentoMixin
 ):
-    def _avancar_orcamento_para_definicao_tecnica_ou_envio(self, orcamento):
+    def _avancar_orcamento_para_definicao_tecnica_ou_envio(self, orcamento, acao):
         self._validar_cliente_ativo(orcamento)
 
         self._aplicar_snapshot_cliente(orcamento)
@@ -632,11 +760,12 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
         orcamento.descricao_motivo_rascunho = ""
 
         if possui_avaliacao:
-            orcamento.status = StatusOrcamentoEnum.DEFINICAO_TECNICA.value
-
-            orcamento.save(
-                update_fields=[
-                    "status",
+            registrar_transicao(
+                orcamento,
+                StatusOrcamentoEnum.DEFINICAO_TECNICA,
+                acao,
+                self.context["request"].user,
+                campos_alterados=[
                     "motivo_rascunho",
                     "descricao_motivo_rascunho",
                 ]
@@ -644,7 +773,7 @@ class AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin(
 
             return
 
-        self._concluir_orcamento_para_envio(orcamento)
+        self._concluir_orcamento_para_envio(orcamento, acao)
 
 
 class SincronizacaoItensMixin(
@@ -838,6 +967,22 @@ class SincronizacaoItensMixin(
             )
 
 
+class NomeUsuarioMixin:
+    def _obter_nome_usuario(self, usuario):
+        if usuario is None:
+            return None
+
+        if hasattr(usuario, "colaborador"):
+            return usuario.colaborador.nome
+
+        nome = str(usuario.first_name or "").strip()
+
+        if nome:
+            return nome
+
+        return usuario.username
+
+
 class ItemOrcamentoLeituraSerializer(
     serializers.ModelSerializer
 ):
@@ -919,6 +1064,7 @@ class OrcamentoListaSerializer(
 
 
 class OrcamentoDetalheSerializer(
+    NomeUsuarioMixin,
     serializers.ModelSerializer
 ):
     cliente_resumo = serializers.SerializerMethodField()
@@ -1067,21 +1213,6 @@ class OrcamentoDetalheSerializer(
         return self._obter_nome_usuario(obj.decisao_registrada_por)
 
 
-    def _obter_nome_usuario(self, usuario):
-        if usuario is None:
-            return None
-
-        if hasattr(usuario, "colaborador"):
-            return usuario.colaborador.nome
-
-        nome = str(usuario.first_name or "").strip()
-
-        if nome:
-            return nome
-
-        return usuario.username
-
-
 class ReatribuicaoAvaliadorLeituraSerializer(serializers.ModelSerializer):
     avaliador_anterior_nome = serializers.CharField(
         source="avaliador_anterior.nome",
@@ -1129,6 +1260,33 @@ class ReatribuicaoAvaliadorLeituraSerializer(serializers.ModelSerializer):
             return obj.alterado_por.first_name
 
         return obj.alterado_por.username
+
+
+class HistoricoOrcamentoLeituraSerializer(
+    NomeUsuarioMixin,
+    serializers.ModelSerializer
+):
+    usuario_nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HistoricoOrcamento
+
+        fields = [
+            "id",
+            "acao",
+            "status_anterior",
+            "status_novo",
+            "usuario",
+            "usuario_nome",
+            "registrado_em",
+            "motivo",
+            "dados",
+        ]
+
+        read_only_fields = fields
+
+    def get_usuario_nome(self, obj):
+        return self._obter_nome_usuario(obj.usuario)
 
 
 class ItemOrcamentoCriacaoSerializer(
@@ -1329,7 +1487,16 @@ class OrcamentoCriarSerializer(
 
         if self._completo:
             self._avancar_orcamento_para_definicao_tecnica_ou_envio(
-                orcamento
+                orcamento,
+                AcaoHistoricoOrcamentoEnum.CRIACAO
+            )
+
+        else:
+            registrar_transicao(
+                orcamento,
+                StatusOrcamentoEnum.RASCUNHO,
+                AcaoHistoricoOrcamentoEnum.CRIACAO,
+                request.user
             )
 
         return orcamento
@@ -1652,7 +1819,8 @@ class OrcamentoRascunhoAtualizarSerializer(
             return orcamento
 
         self._avancar_orcamento_para_definicao_tecnica_ou_envio(
-            orcamento
+            orcamento,
+            AcaoHistoricoOrcamentoEnum.AVANCO
         )
 
         return orcamento
@@ -1889,17 +2057,14 @@ class ConcluirDefinicaoTecnicaSerializer(
             data_avaliacao
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .AVALIACAO_TECNICA
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AVALIACAO_TECNICA,
+            AcaoHistoricoOrcamentoEnum.AVANCO,
+            self.context["request"].user,
+            campos_alterados=[
                 "avaliador_responsavel",
                 "data_avaliacao",
-                "status",
             ]
         )
 
@@ -2224,17 +2389,14 @@ class ConcluirAvaliacaoTecnicaSerializer(
             timezone.now()
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .PRECIFICACAO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.PRECIFICACAO,
+            AcaoHistoricoOrcamentoEnum.AVANCO,
+            self.context["request"].user,
+            campos_alterados=[
                 "avaliacao_realizada_por",
                 "avaliacao_concluida_em",
-                "status",
             ]
         )
 
@@ -2522,11 +2684,26 @@ class ReatribuirAvaliadorSerializer(
             data_nova
         )
 
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AVALIACAO_TECNICA,
+            AcaoHistoricoOrcamentoEnum.REATRIBUICAO_AVALIADOR,
+            request.user,
+            campos_alterados=[
                 "avaliador_responsavel",
                 "data_avaliacao",
-            ]
+            ],
+            motivo=motivo,
+            dados={
+                "avaliador_anterior": (
+                    avaliador_anterior.id
+                ),
+                "avaliador_novo": (
+                    avaliador_novo.id
+                ),
+                "data_anterior": data_anterior,
+                "data_nova": data_nova,
+            }
         )
 
         return orcamento
@@ -3253,7 +3430,8 @@ class ConcluirPrecificacaoSerializer(
         )
 
         self._concluir_orcamento_para_envio(
-            orcamento
+            orcamento,
+            AcaoHistoricoOrcamentoEnum.AVANCO
         )
 
         return orcamento
@@ -3456,20 +3634,21 @@ class RegistrarEnvioSerializer(
             request.user
         )
 
-        orcamento.status = (
-            StatusOrcamentoEnum
-            .AGUARDANDO_APROVACAO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+        registrar_transicao(
+            orcamento,
+            StatusOrcamentoEnum.AGUARDANDO_APROVACAO,
+            AcaoHistoricoOrcamentoEnum.ENVIO,
+            request.user,
+            campos_alterados=[
                 "forma_envio",
                 "email_envio",
                 "enviado_em",
                 "enviado_por",
-                "status",
-            ]
+            ],
+            dados={
+                "forma_envio": forma_envio,
+                "email_envio": email_envio,
+            }
         )
 
         return orcamento
@@ -3498,19 +3677,10 @@ class AprovarOrcamentoSerializer(
             )
         )
 
-        self._aplicar_registro_decisao(
+        registrar_aprovacao(
             orcamento,
-            StatusOrcamentoEnum
-            .APROVADO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
-                "status",
-                "decisao_em",
-                "decisao_registrada_por",
-            ]
+            self.context["request"].user,
+            AcaoHistoricoOrcamentoEnum.DECISAO
         )
 
         return orcamento
@@ -3613,19 +3783,304 @@ class ReprovarOrcamentoSerializer(
 
         self._aplicar_registro_decisao(
             orcamento,
-            StatusOrcamentoEnum
-            .REPROVADO
-            .value
-        )
-
-        orcamento.save(
-            update_fields=[
+            StatusOrcamentoEnum.REPROVADO,
+            campos_alterados=[
                 "motivo_reprovacao",
                 "descricao_motivo_reprovacao",
-                "status",
-                "decisao_em",
-                "decisao_registrada_por",
-            ]
+            ],
+            dados={
+                "motivo_reprovacao": (
+                    motivo_reprovacao
+                ),
+                "descricao_motivo_reprovacao": (
+                    descricao_motivo_reprovacao
+                ),
+            }
+        )
+
+        return orcamento
+
+
+class ItemFixoPreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    servico = serializers.IntegerField(read_only=True)
+
+    nome_servico = serializers.CharField(read_only=True)
+
+    unidade_medida = serializers.CharField(read_only=True)
+
+    quantidade = serializers.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_atual = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_catalogo = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario_novo = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal_atual = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal_novo = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_alterado = serializers.BooleanField(read_only=True)
+
+    aviso = serializers.CharField(read_only=True)
+
+
+class ItemAvaliacaoPreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    servico = serializers.IntegerField(read_only=True)
+
+    nome_servico = serializers.CharField(read_only=True)
+
+    descricao_comercial = serializers.CharField(read_only=True)
+
+    unidade_medida = serializers.CharField(read_only=True)
+
+    quantidade = serializers.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        read_only=True
+    )
+
+    preco_unitario = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=2,
+        read_only=True
+    )
+
+    subtotal = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+
+class PreviaReativacaoLeituraSerializer(
+    serializers.Serializer
+):
+    id = serializers.IntegerField(read_only=True)
+
+    status_atual = serializers.CharField(read_only=True)
+
+    status_resultante = serializers.CharField(read_only=True)
+
+    precos_alterados = serializers.BooleanField(read_only=True)
+
+    valor_total_atual = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    valor_total_novo = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True
+    )
+
+    data_validade_atual = serializers.DateField(read_only=True)
+
+    data_validade_nova = serializers.DateField(read_only=True)
+
+    itens_fixos = ItemFixoPreviaReativacaoLeituraSerializer(
+        many=True,
+        read_only=True
+    )
+
+    itens_avaliacao = ItemAvaliacaoPreviaReativacaoLeituraSerializer(
+        many=True,
+        read_only=True
+    )
+
+
+class PreviaReativacaoSerializer(
+    AprovacaoOrcamentoReprovadoMixin,
+    serializers.Serializer
+):
+    """
+    Confere se o orçamento pode ser reativado ou, se estiver reprovado,
+    aprovado, e calcula a prévia, sem gravar. A permissão própria e o
+    motivo só são exigidos na confirmação.
+    """
+
+    def validate(self, dados):
+        orcamento = self.instance
+
+        if (orcamento.status == StatusOrcamentoEnum.REPROVADO.value):
+            self._validar_reprovado_aprovavel(
+                orcamento
+            )
+
+            calculo = self._calcular_aprovacao_de_reprovado(
+                orcamento
+            )
+
+            status_resultante = status_apos_aprovacao_de_reprovado(
+                calculo
+            )
+
+        else:
+            self._validar_orcamento_reativavel(
+                orcamento
+            )
+
+            calculo = self._calcular_reativacao(
+                orcamento
+            )
+
+            status_resultante = status_apos_reativacao(
+                orcamento,
+                calculo
+            )
+
+        self.previa = {
+            **calculo,
+            "id": orcamento.id,
+            "status_atual": orcamento.status,
+            "status_resultante": status_resultante.value,
+        }
+
+        return dados
+
+
+class ReativarOrcamentoSerializer(
+    ReativacaoOrcamentoMixin,
+    serializers.Serializer
+):
+    motivo = serializers.CharField(
+        max_length=500,
+        allow_blank=False,
+        trim_whitespace=True
+    )
+
+    def validate(self, dados):
+        self._validar_orcamento_reativavel(
+            self.instance
+        )
+
+        self._validar_usuario_reativacao()
+
+        self._calcular_reativacao(
+            self.instance
+        )
+
+        return dados
+
+    @transaction.atomic
+    def update(
+        self,
+        instance,
+        validated_data
+    ):
+        orcamento = (
+            Orcamento.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        self._validar_orcamento_reativavel(
+            orcamento
+        )
+
+        self._validar_usuario_reativacao()
+
+        calculo = self._calcular_reativacao(
+            orcamento,
+            bloquear=True
+        )
+
+        aplicar_reativacao(
+            orcamento,
+            calculo,
+            self.context["request"].user,
+            validated_data["motivo"]
+        )
+
+        return orcamento
+
+
+class AprovarOrcamentoReprovadoSerializer(
+    AprovacaoOrcamentoReprovadoMixin,
+    ValidacaoUsuarioDecisaoMixin,
+    serializers.Serializer
+):
+    motivo = serializers.CharField(
+        max_length=500,
+        allow_blank=False,
+        trim_whitespace=True
+    )
+
+    def validate(self, dados):
+        self._validar_reprovado_aprovavel(
+            self.instance
+        )
+
+        self._validar_usuario_decisao()
+
+        self._calcular_aprovacao_de_reprovado(
+            self.instance
+        )
+
+        return dados
+
+    @transaction.atomic
+    def update(
+        self,
+        instance,
+        validated_data
+    ):
+        orcamento = (
+            Orcamento.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        self._validar_reprovado_aprovavel(
+            orcamento
+        )
+
+        self._validar_usuario_decisao()
+
+        calculo = self._calcular_aprovacao_de_reprovado(
+            orcamento,
+            bloquear=True
+        )
+
+        aplicar_aprovacao_de_reprovado(
+            orcamento,
+            calculo,
+            self.context["request"].user,
+            validated_data["motivo"]
         )
 
         return orcamento
