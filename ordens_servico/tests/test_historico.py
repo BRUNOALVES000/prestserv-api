@@ -1,5 +1,6 @@
 from datetime import time, timedelta
 
+from django.contrib.auth.models import Permission
 from django.test import Client
 from django.urls import reverse
 
@@ -7,6 +8,12 @@ from orcamentos.models import HistoricoOrcamento
 from orcamentos.tests.base import hoje, instante_local, relogio_em
 
 from ..admin import HistoricoOrdemServicoAdmin
+from ..enums import AcaoHistoricoOrdemServicoEnum, StatusOrdemServicoEnum
+from ..fluxo import (
+    TRANSICOES_PERMITIDAS,
+    TransicaoNaoPermitida,
+    registrar_transicao,
+)
 from ..models import HistoricoOrdemServico, OrdemServico
 from .base import OrdemServicoTestCase
 
@@ -113,6 +120,200 @@ class HistoricoOrdemServicoTests(HistoricoOrdemServicoTestCase):
             list(self.usuario_decisao.historicos_orcamento.all()),
             [registro_orcamento]
         )
+
+
+class RegistrarTransicaoTests(HistoricoOrdemServicoTestCase):
+    def test_mapa_tem_as_transicoes_do_fluxo_da_ordem_servico(self):
+        transicoes = {
+            (
+                origem.value if origem is not None else None,
+                destino.value,
+                acao.value,
+            ): permissao
+            for (origem, destino, acao), permissao
+            in TRANSICOES_PERMITIDAS.items()
+        }
+
+        definir = "ordens_servico.definir_ordem_servico"
+        executar = "ordens_servico.executar_ordem_servico"
+        cancelar = "ordens_servico.cancelar_ordem_servico"
+
+        self.assertEqual(transicoes, {
+            (None, "DEFINICAO", "CRIACAO"): "orcamentos.decidir_orcamento",
+            ("DEFINICAO", "AGUARDANDO_EXECUCAO", "DEFINICAO"): definir,
+            (
+                "AGUARDANDO_EXECUCAO",
+                "AGUARDANDO_EXECUCAO",
+                "REDEFINICAO",
+            ): definir,
+            ("PAUSADA", "PAUSADA", "REDEFINICAO"): definir,
+            ("AGUARDANDO_EXECUCAO", "EM_EXECUCAO", "INICIO"): executar,
+            ("EM_EXECUCAO", "PAUSADA", "PAUSA"): executar,
+            ("PAUSADA", "EM_EXECUCAO", "RETOMADA"): executar,
+            ("EM_EXECUCAO", "CONCLUIDA", "CONCLUSAO"): executar,
+            ("DEFINICAO", "CANCELADA", "CANCELAMENTO"): cancelar,
+            ("AGUARDANDO_EXECUCAO", "CANCELADA", "CANCELAMENTO"): cancelar,
+            ("EM_EXECUCAO", "CANCELADA", "CANCELAMENTO"): cancelar,
+            ("PAUSADA", "CANCELADA", "CANCELAMENTO"): cancelar,
+        })
+
+    def test_permissoes_do_mapa_existem(self):
+        for permissao in set(TRANSICOES_PERMITIDAS.values()):
+            app_label, codename = permissao.split(".")
+
+            with self.subTest(permissao):
+                self.assertTrue(
+                    Permission.objects.filter(
+                        content_type__app_label=app_label,
+                        codename=codename,
+                    ).exists()
+                )
+
+    def test_transicao_valida_grava_status_campos_e_historico(self):
+        ordem_servico = self.nova_ordem_servico(status="EM_EXECUCAO")
+
+        pausa = registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.PAUSADA,
+            AcaoHistoricoOrdemServicoEnum.PAUSA,
+            self.usuario_avaliador,
+            motivo_pausa="FALTA_MATERIAL"
+        )
+
+        ordem_servico.prioridade = "URGENTE"
+
+        redefinicao = registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.PAUSADA,
+            AcaoHistoricoOrdemServicoEnum.REDEFINICAO,
+            self.usuario_avaliador_gestor,
+            campos_alterados=["prioridade"],
+            descricao="Cliente pediu urgência",
+            dados={"data_prevista_anterior": hoje()}
+        )
+
+        ordem_servico = OrdemServico.objects.get(pk=ordem_servico.pk)
+        self.assertEqual(ordem_servico.status, "PAUSADA")
+        self.assertEqual(ordem_servico.prioridade, "URGENTE")
+
+        pausa.refresh_from_db()
+        self.assertEqual(
+            (
+                pausa.ordem_servico_id,
+                pausa.status_anterior,
+                pausa.status_novo,
+                pausa.acao,
+                pausa.usuario,
+                pausa.motivo_pausa,
+                pausa.descricao,
+                pausa.dados,
+            ),
+            (
+                ordem_servico.id,
+                "EM_EXECUCAO",
+                "PAUSADA",
+                "PAUSA",
+                self.usuario_avaliador,
+                "FALTA_MATERIAL",
+                "",
+                {},
+            )
+        )
+
+        redefinicao.refresh_from_db()
+        self.assertEqual(
+            (
+                redefinicao.status_anterior,
+                redefinicao.status_novo,
+                redefinicao.acao,
+                redefinicao.usuario,
+                redefinicao.motivo_pausa,
+                redefinicao.descricao,
+                redefinicao.dados,
+            ),
+            (
+                "PAUSADA",
+                "PAUSADA",
+                "REDEFINICAO",
+                self.usuario_avaliador_gestor,
+                "",
+                "Cliente pediu urgência",
+                {"data_prevista_anterior": hoje().isoformat()},
+            )
+        )
+
+    def test_transicao_fora_do_mapa_e_barrada(self):
+        casos = [
+            (
+                "a partir de um estado final",
+                "CONCLUIDA",
+                StatusOrdemServicoEnum.EM_EXECUCAO,
+                AcaoHistoricoOrdemServicoEnum.RETOMADA,
+                "CONCLUIDA -> EM_EXECUCAO (RETOMADA)",
+            ),
+            (
+                "início sem a definição",
+                "DEFINICAO",
+                StatusOrdemServicoEnum.EM_EXECUCAO,
+                AcaoHistoricoOrdemServicoEnum.INICIO,
+                "DEFINICAO -> EM_EXECUCAO (INICIO)",
+            ),
+            (
+                "redefinição em execução",
+                "EM_EXECUCAO",
+                StatusOrdemServicoEnum.EM_EXECUCAO,
+                AcaoHistoricoOrdemServicoEnum.REDEFINICAO,
+                "EM_EXECUCAO -> EM_EXECUCAO (REDEFINICAO)",
+            ),
+            (
+                "ação que não é a da transição",
+                "AGUARDANDO_EXECUCAO",
+                StatusOrdemServicoEnum.EM_EXECUCAO,
+                AcaoHistoricoOrdemServicoEnum.RETOMADA,
+                "AGUARDANDO_EXECUCAO -> EM_EXECUCAO (RETOMADA)",
+            ),
+            (
+                "criação em outro status",
+                "DEFINICAO",
+                StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO,
+                AcaoHistoricoOrdemServicoEnum.CRIACAO,
+                "- -> AGUARDANDO_EXECUCAO (CRIACAO)",
+            ),
+            (
+                "cancelamento depois da conclusão",
+                "CONCLUIDA",
+                StatusOrdemServicoEnum.CANCELADA,
+                AcaoHistoricoOrdemServicoEnum.CANCELAMENTO,
+                "CONCLUIDA -> CANCELADA (CANCELAMENTO)",
+            ),
+        ]
+
+        for descricao, status_atual, status_novo, acao, mensagem in casos:
+            with self.subTest(descricao):
+                ordem_servico = self.nova_ordem_servico(status=status_atual)
+
+                with self.assertRaisesMessage(
+                    TransicaoNaoPermitida,
+                    "Transição não permitida na ordem de serviço "
+                    f"#{ordem_servico.pk}: {mensagem}."
+                ):
+                    registrar_transicao(
+                        ordem_servico,
+                        status_novo,
+                        acao,
+                        self.superusuario
+                    )
+
+                self.assertEqual(ordem_servico.status, status_atual)
+                self.assertEqual(
+                    OrdemServico.objects.get(pk=ordem_servico.pk).status,
+                    status_atual
+                )
+                self.assertFalse(
+                    HistoricoOrdemServico.objects.filter(
+                        ordem_servico=ordem_servico
+                    ).exists()
+                )
 
 
 class HistoricoAdminTests(HistoricoOrdemServicoTestCase):
