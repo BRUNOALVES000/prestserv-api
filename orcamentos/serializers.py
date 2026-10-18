@@ -319,6 +319,7 @@ class ValidacaoUsuarioDecisaoMixin:
 
 
 class DecisaoOrcamentoMixin(
+    ValidacaoClienteAtivoOrcamentoMixin,
     ValidacaoUsuarioDecisaoMixin
 ):
     def _validar_decisao_orcamento(self, orcamento):
@@ -337,6 +338,10 @@ class DecisaoOrcamentoMixin(
                 "O orçamento está vencido e não pode "
                 "receber uma decisão."
             )
+
+        self._validar_cliente_ativo(
+            orcamento
+        )
 
         self._validar_usuario_decisao()
 
