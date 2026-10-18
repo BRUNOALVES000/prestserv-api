@@ -1,11 +1,11 @@
 from django.conf import settings
-from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.utils import timezone
 
 from clientes.models import Cliente, EnderecoCliente
 from colaboradores.models import Colaborador
 from servicos.models import Servico
+from uteis.modelos import HistoricoBase
 
 from .enums import (
     AcaoHistoricoOrcamentoEnum,
@@ -453,7 +453,7 @@ class ReatribuicaoAvaliadorOrcamento(models.Model):
         )
 
 
-class HistoricoOrcamento(models.Model):
+class HistoricoOrcamento(HistoricoBase):
     orcamento = models.ForeignKey(
         Orcamento,
         on_delete=models.CASCADE,
@@ -486,32 +486,17 @@ class HistoricoOrcamento(models.Model):
         ]
     )
 
+    # Redeclarado para manter o nome reverso de antes da classe base.
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="historicos_orcamento"
     )
 
-    registrado_em = models.DateTimeField(
-        auto_now_add=True
-    )
-
     motivo = models.TextField(
         max_length=500,
         blank=True
     )
-
-    dados = models.JSONField(
-        default=dict,
-        blank=True,
-        encoder=DjangoJSONEncoder
-    )
-
-    class Meta:
-        ordering = [
-            "registrado_em",
-            "id"
-        ]
 
     def __str__(self):
         return (
