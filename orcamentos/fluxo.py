@@ -203,6 +203,7 @@ def registrar_transicao(
     )
 
 
+@transaction.atomic
 def registrar_aprovacao(
     orcamento,
     usuario,
@@ -213,16 +214,22 @@ def registrar_aprovacao(
     dados=None
 ):
     """
-    Rotina final de toda aprovação: grava a data e o usuário da decisão
-    e registra a transição para APROVADO.
+    Rotina final de toda aprovação: grava a data e o usuário da decisão,
+    registra a transição para APROVADO e cria a ordem de serviço do
+    orçamento, numa transação. Se a criação da ordem de serviço falhar,
+    a aprovação é desfeita.
 
     A aprovação normal e a aprovação de orçamento reprovado terminam
     aqui, para que o efeito da aprovação fique num lugar só.
     """
+    # O import fica dentro da função para evitar import circular com o
+    # app de ordens de serviço.
+    from ordens_servico.fluxo import criar_ordem_servico
+
     orcamento.decisao_em = timezone.now()
     orcamento.decisao_registrada_por = usuario
 
-    return registrar_transicao(
+    registro = registrar_transicao(
         orcamento,
         StatusOrcamentoEnum.APROVADO,
         acao,
@@ -235,6 +242,13 @@ def registrar_aprovacao(
         motivo=motivo,
         dados=dados
     )
+
+    criar_ordem_servico(
+        orcamento,
+        usuario
+    )
+
+    return registro
 
 
 def calcular_reativacao(orcamento, bloquear=False, renovar=True):
