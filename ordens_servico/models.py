@@ -1,0 +1,240 @@
+from django.conf import settings
+from django.db import models
+from django.db.models.lookups import Exact
+
+from colaboradores.models import Colaborador
+from uteis.modelos import HistoricoBase
+
+from .enums import (
+    AcaoHistoricoOrdemServicoEnum,
+    MotivoPausaEnum,
+    PrioridadeOrdemServicoEnum,
+    StatusOrdemServicoEnum,
+)
+
+
+class OrdemServico(models.Model):
+    # Referência em texto, para o app de orçamentos poder importar este
+    # app sem import circular.
+    orcamento = models.OneToOneField(
+        "orcamentos.Orcamento",
+        on_delete=models.PROTECT,
+        related_name="ordem_servico"
+    )
+
+    status = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrdemServicoEnum
+        ],
+        default=StatusOrdemServicoEnum.DEFINICAO.value
+    )
+
+    prioridade = models.CharField(
+        max_length=20,
+        choices=[
+            (item.value, item.value)
+            for item in PrioridadeOrdemServicoEnum
+        ],
+        default=PrioridadeOrdemServicoEnum.NORMAL.value
+    )
+
+    # Definição
+    tecnico_responsavel = models.ForeignKey(
+        Colaborador,
+        on_delete=models.PROTECT,
+        related_name="ordens_servico_para_execucao",
+        blank=True,
+        null=True
+    )
+
+    data_prevista = models.DateField(
+        blank=True,
+        null=True
+    )
+
+    observacoes_definicao = models.TextField(
+        max_length=1000,
+        blank=True
+    )
+
+    # Datas
+    criado_em = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    definido_em = models.DateTimeField(
+        blank=True,
+        null=True
+    )
+
+    # Primeiro início da execução.
+    iniciado_em = models.DateTimeField(
+        blank=True,
+        null=True
+    )
+
+    concluido_em = models.DateTimeField(
+        blank=True,
+        null=True
+    )
+
+    # Cancelamento
+    cancelado_em = models.DateTimeField(
+        blank=True,
+        null=True
+    )
+
+    cancelado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="ordens_servico_canceladas",
+        blank=True,
+        null=True
+    )
+
+    motivo_cancelamento = models.TextField(
+        max_length=500,
+        blank=True
+    )
+
+    class Meta:
+        # Ordem de atendimento: urgentes primeiro, depois a data prevista
+        # (as sem data por último) e a ordem de criação. A prioridade tem
+        # um peso explícito, para não depender da ordem alfabética dos
+        # valores. A condição é uma expressão, e não um filtro por
+        # palavra-chave, para a ordem valer também quando outro model é
+        # ordenado pela OS.
+        ordering = [
+            models.Case(
+                models.When(
+                    Exact(
+                        models.F("prioridade"),
+                        PrioridadeOrdemServicoEnum.URGENTE.value
+                    ),
+                    then=models.Value(0)
+                ),
+                default=models.Value(1)
+            ).asc(),
+            models.F("data_prevista").asc(nulls_last=True),
+            "criado_em",
+            "id"
+        ]
+
+        permissions = [
+            (
+                "definir_ordem_servico",
+                "Pode definir ordem de serviço"
+            ),
+            (
+                "executar_ordem_servico",
+                "Pode executar ordem de serviço"
+            ),
+            (
+                "cancelar_ordem_servico",
+                "Pode cancelar ordem de serviço"
+            ),
+        ]
+
+    def __str__(self):
+        return f"Ordem de serviço #{self.pk}"
+
+
+class HistoricoOrdemServico(HistoricoBase):
+    ordem_servico = models.ForeignKey(
+        OrdemServico,
+        on_delete=models.CASCADE,
+        related_name="historico"
+    )
+
+    # Vazio na criação, que não tem status anterior.
+    status_anterior = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrdemServicoEnum
+        ],
+        blank=True
+    )
+
+    status_novo = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrdemServicoEnum
+        ]
+    )
+
+    acao = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in AcaoHistoricoOrdemServicoEnum
+        ]
+    )
+
+    # Só na pausa.
+    motivo_pausa = models.CharField(
+        max_length=30,
+        choices=[
+            (item.value, item.value)
+            for item in MotivoPausaEnum
+        ],
+        blank=True
+    )
+
+    # Motivo da redefinição, da pausa ou do cancelamento.
+    descricao = models.TextField(
+        max_length=500,
+        blank=True
+    )
+
+    def __str__(self):
+        return (
+            f"{self.acao} "
+            f"- Ordem de serviço #{self.ordem_servico_id}"
+        )
+
+
+class ConclusaoOrdemServico(models.Model):
+    """
+    Relatório do serviço: a descrição da solução e as observações do
+    técnico responsável.
+    """
+
+    ordem_servico = models.OneToOneField(
+        OrdemServico,
+        on_delete=models.CASCADE,
+        related_name="conclusao"
+    )
+
+    descricao_solucao = models.TextField(
+        max_length=2000,
+        blank=True
+    )
+
+    observacoes = models.TextField(
+        max_length=1000,
+        blank=True
+    )
+
+    # Nulos até o primeiro salvamento da Conclusão.
+    atualizado_em = models.DateTimeField(
+        blank=True,
+        null=True
+    )
+
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="conclusoes_ordens_servico_atualizadas",
+        blank=True,
+        null=True
+    )
+
+    def __str__(self):
+        return (
+            f"Conclusão "
+            f"- Ordem de serviço #{self.ordem_servico_id}"
+        )

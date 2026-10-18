@@ -1,0 +1,41 @@
+from enum import Enum
+
+
+class StatusOrdemServicoEnum(Enum):
+    DEFINICAO = "DEFINICAO"
+    AGUARDANDO_EXECUCAO = "AGUARDANDO_EXECUCAO"
+    EM_EXECUCAO = "EM_EXECUCAO"
+    PAUSADA = "PAUSADA"
+    CONCLUIDA = "CONCLUIDA"
+    CANCELADA = "CANCELADA"
+
+
+class PrioridadeOrdemServicoEnum(Enum):
+    NORMAL = "NORMAL"
+    URGENTE = "URGENTE"
+
+
+class AcaoHistoricoOrdemServicoEnum(Enum):
+    CRIACAO = "CRIACAO"
+    DEFINICAO = "DEFINICAO"
+    REDEFINICAO = "REDEFINICAO"
+    INICIO = "INICIO"
+    PAUSA = "PAUSA"
+    RETOMADA = "RETOMADA"
+    CONCLUSAO = "CONCLUSAO"
+    CANCELAMENTO = "CANCELAMENTO"
+
+
+class MotivoPausaEnum(Enum):
+    FIM_EXPEDIENTE = "FIM_EXPEDIENTE"
+    FALTA_MATERIAL = "FALTA_MATERIAL"
+    AGUARDANDO_CLIENTE = "AGUARDANDO_CLIENTE"
+    CONDICOES_CLIMATICAS = "CONDICOES_CLIMATICAS"
+
+    # O técnico sai para atender outra OS urgente.
+    ATENDIMENTO_URGENTE = "ATENDIMENTO_URGENTE"
+
+    # Acidente, mal-estar ou urgência pessoal do técnico.
+    INDISPONIBILIDADE_TECNICO = "INDISPONIBILIDADE_TECNICO"
+
+    OUTRO = "OUTRO"
