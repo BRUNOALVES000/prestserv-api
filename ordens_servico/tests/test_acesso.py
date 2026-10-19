@@ -88,3 +88,60 @@ class AcessoTests(OrdemServicoTestCase):
                     403,
                     {"detail": MENSAGEM_SEM_PERMISSAO_MODEL}
                 )
+
+
+# As ações só exigem login na view; a permissão própria de cada uma é
+# conferida no serializer.
+ACOES = [
+    "ordens-servico-definir",
+    "ordens-servico-redefinir",
+    "ordens-servico-cancelar",
+]
+
+
+class AcessoAcoesTests(OrdemServicoTestCase):
+    def test_acoes_e_tecnicos_elegiveis_exigem_autenticacao(self):
+        ordem_servico = self.nova_ordem_servico()
+        anonimo = self.como(None)
+
+        respostas = [
+            (
+                "ordens-servico-tecnicos-elegiveis",
+                anonimo.get(url("ordens-servico-tecnicos-elegiveis")),
+            ),
+        ]
+        respostas += [
+            (
+                nome,
+                anonimo.post(url(nome, ordem_servico.id), {}, format="json"),
+            )
+            for nome in ACOES
+        ]
+
+        for nome, resposta in respostas:
+            with self.subTest(nome):
+                self.assertResposta(resposta, 401, {
+                    "detail": (
+                        "As credenciais de autenticação "
+                        "não foram fornecidas."
+                    )
+                })
+
+    def test_acao_em_ordem_servico_inexistente_devolve_404(self):
+        # A OS é buscada antes da permissão própria, como nas ações do
+        # orçamento.
+        for nome in ACOES:
+            for usuario in (
+                self.usuario_definicao_ordem_servico,
+                self.usuario_sem_permissao,
+            ):
+                with self.subTest(rota=nome, usuario=usuario.username):
+                    self.assertResposta(
+                        self.como(usuario).post(
+                            url(nome, 999999),
+                            {},
+                            format="json"
+                        ),
+                        404,
+                        {"detail": "No OrdemServico matches the given query."}
+                    )
