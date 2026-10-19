@@ -68,6 +68,7 @@ class OrcamentoDetalharAtualizarRascunhoView(
             "avaliacao_realizada_por",
             "enviado_por__colaborador",
             "decisao_registrada_por__colaborador",
+            "ordem_servico",
         )
         .prefetch_related(
             "itens"

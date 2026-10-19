@@ -2,6 +2,7 @@ from datetime import time, timedelta
 from decimal import Decimal
 
 from clientes.models import Cliente, EnderecoCliente
+from ordens_servico.models import OrdemServico
 from servicos.models import Servico
 
 from ..models import ItemOrcamento, Orcamento
@@ -684,3 +685,40 @@ class DetalharOrcamentoTests(OrcamentoAPITestCase):
         self.assertEqual(detalhe["cliente_email"], "joao@exemplo.com")
         self.assertEqual(detalhe["logradouro_execucao"], "Rua 1")
         self.assertEqual(detalhe["cep_execucao"], "76380000")
+
+    def test_ordem_servico_so_no_aprovado(self):
+        rascunho_id = self.criar_rascunho()
+        a_enviar_id = self.criar_a_enviar()
+        reprovado_id = self.criar_aguardando_aprovacao()
+        self.reprovar(reprovado_id)
+        aprovado_id = self.criar_aguardando_aprovacao()
+        self.aprovar(aprovado_id)
+
+        casos = [
+            ("rascunho", rascunho_id, None),
+            ("a enviar", a_enviar_id, None),
+            ("reprovado", reprovado_id, None),
+            (
+                "aprovado",
+                aprovado_id,
+                OrdemServico.objects.get(orcamento_id=aprovado_id).id,
+            ),
+        ]
+
+        for descricao, orcamento_id, ordem_servico in casos:
+            with self.subTest(descricao):
+                self.assertEqual(
+                    self.detalhe(orcamento_id)["ordem_servico"],
+                    ordem_servico
+                )
+
+    def test_aprovado_sem_ordem_servico_traz_nulo(self):
+        # Como os orçamentos aprovados antes da criação automática da OS.
+        orcamento_id = self.criar_aguardando_aprovacao()
+        self.aprovar(orcamento_id)
+        OrdemServico.objects.filter(orcamento_id=orcamento_id).delete()
+
+        detalhe = self.detalhe(orcamento_id)
+
+        self.assertEqual(detalhe["status"], "APROVADO")
+        self.assertIsNone(detalhe["ordem_servico"])

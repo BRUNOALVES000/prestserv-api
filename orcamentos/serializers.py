@@ -1090,6 +1090,10 @@ class OrcamentoDetalheSerializer(
 
     decisao_registrada_por_nome = serializers.SerializerMethodField()
 
+    # Nulo nos orçamentos sem ordem de serviço: os que não foram
+    # aprovados e os aprovados antes da criação automática da OS.
+    ordem_servico = serializers.PrimaryKeyRelatedField(read_only=True)
+
 
     class Meta:
         model = Orcamento
@@ -1149,6 +1153,8 @@ class OrcamentoDetalheSerializer(
             "decisao_registrada_por_nome",
             "motivo_reprovacao",
             "descricao_motivo_reprovacao",
+
+            "ordem_servico",
 
             "esta_vencido",
             "itens",
