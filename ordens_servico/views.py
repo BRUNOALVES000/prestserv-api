@@ -1,0 +1,106 @@
+from django.shortcuts import get_object_or_404
+from rest_framework import generics, status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from config.permissoes import PermissaoPadraoGlobal
+
+from .models import HistoricoOrdemServico, OrdemServico
+from .serializers import (
+    HistoricoOrdemServicoLeituraSerializer,
+    OrdemServicoDetalheSerializer,
+    OrdemServicoListaSerializer,
+)
+
+
+class OrdemServicoListarView(
+    generics.ListAPIView
+):
+    # Sem filtro: a lista vem na ordem padrão da OS, com as em aberto
+    # antes das encerradas, e o front filtra por status.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .select_related(
+            "orcamento",
+            "tecnico_responsavel",
+        )
+        .all()
+    )
+
+    serializer_class = OrdemServicoListaSerializer
+
+
+class OrdemServicoDetalharView(
+    generics.RetrieveAPIView
+):
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .select_related(
+            "orcamento",
+            "tecnico_responsavel",
+            "cancelado_por__colaborador",
+        )
+        .prefetch_related(
+            "orcamento__itens"
+        )
+        .all()
+    )
+
+    serializer_class = OrdemServicoDetalheSerializer
+
+
+class OrdemServicoHistoricoView(
+    APIView
+):
+    # O queryset de OrdemServico faz o PermissaoPadraoGlobal exigir
+    # view_ordemservico.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        registros = (
+            HistoricoOrdemServico.objects
+            .select_related(
+                "usuario__colaborador"
+            )
+            .filter(
+                ordem_servico=ordem_servico
+            )
+        )
+
+        serializer = HistoricoOrdemServicoLeituraSerializer(
+            registros,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
