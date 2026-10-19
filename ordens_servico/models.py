@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import models
-from django.db.models.lookups import Exact
+from django.db.models.lookups import Exact, In
 
 from colaboradores.models import Colaborador
 from uteis.modelos import HistoricoBase
@@ -100,13 +100,49 @@ class OrdemServico(models.Model):
     )
 
     class Meta:
-        # Ordem de atendimento: urgentes primeiro, depois a data prevista
-        # (as sem data por último) e a ordem de criação. A prioridade tem
-        # um peso explícito, para não depender da ordem alfabética dos
-        # valores. A condição é uma expressão, e não um filtro por
-        # palavra-chave, para a ordem valer também quando outro model é
-        # ordenado pela OS.
+        # As OS em aberto vêm antes das encerradas (concluídas e
+        # canceladas). As em aberto seguem a ordem de atendimento:
+        # urgentes primeiro, depois a data prevista (as sem data por
+        # último) e a ordem de criação. As encerradas vêm da mais recente
+        # para a mais antiga, pela data de conclusão ou de cancelamento;
+        # num empate dessa data, valem os critérios das em aberto.
+        # A prioridade tem um peso explícito, para não depender da ordem
+        # alfabética dos valores. As condições são expressões, e não
+        # filtros por palavra-chave, para a ordem valer também quando
+        # outro model é ordenado pela OS.
         ordering = [
+            # Em aberto antes das encerradas.
+            models.Case(
+                models.When(
+                    In(
+                        models.F("status"),
+                        [
+                            StatusOrdemServicoEnum.CONCLUIDA.value,
+                            StatusOrdemServicoEnum.CANCELADA.value,
+                        ]
+                    ),
+                    then=models.Value(1)
+                ),
+                default=models.Value(0)
+            ).asc(),
+            # Data de encerramento, vazia nas em aberto.
+            models.Case(
+                models.When(
+                    Exact(
+                        models.F("status"),
+                        StatusOrdemServicoEnum.CONCLUIDA.value
+                    ),
+                    then=models.F("concluido_em")
+                ),
+                models.When(
+                    Exact(
+                        models.F("status"),
+                        StatusOrdemServicoEnum.CANCELADA.value
+                    ),
+                    then=models.F("cancelado_em")
+                )
+            ).desc(nulls_last=True),
+            # Ordem de atendimento.
             models.Case(
                 models.When(
                     Exact(
