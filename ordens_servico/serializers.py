@@ -291,6 +291,21 @@ class HistoricoOrdemServicoLeituraSerializer(
         return self._obter_nome_usuario(obj.usuario)
 
 
+class TecnicoElegivelLeituraSerializer(
+    serializers.ModelSerializer
+):
+    class Meta:
+        model = Colaborador
+
+        fields = [
+            "id",
+            "nome",
+            "cargo",
+        ]
+
+        read_only_fields = fields
+
+
 class DefinirOrdemServicoSerializer(
     ValidacaoTecnicoResponsavelMixin,
     ValidacaoUsuarioDefinicaoMixin,

@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('ordens-servico/', views.OrdemServicoListarView.as_view(), name='ordens-servico-listar'),
+    path('ordens-servico/tecnicos-elegiveis/', views.OrdemServicoTecnicosElegiveisView.as_view(), name='ordens-servico-tecnicos-elegiveis'),
     path('ordens-servico/<int:pk>/', views.OrdemServicoDetalharView.as_view(), name='ordens-servico-detalhar'),
     path('ordens-servico/<int:pk>/historico/', views.OrdemServicoHistoricoView.as_view(), name='ordens-servico-historico'),
     path('ordens-servico/<int:pk>/definir/', views.OrdemServicoDefinirView.as_view(), name='ordens-servico-definir'),

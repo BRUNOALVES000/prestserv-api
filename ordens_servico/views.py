@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from colaboradores.models import Colaborador
 from config.permissoes import PermissaoPadraoGlobal
 
 from .models import HistoricoOrdemServico, OrdemServico
@@ -14,6 +15,8 @@ from .serializers import (
     OrdemServicoDetalheSerializer,
     OrdemServicoListaSerializer,
     RedefinirOrdemServicoSerializer,
+    TecnicoElegivelLeituraSerializer,
+    obter_mensagem_inelegibilidade_tecnico,
 )
 
 
@@ -100,6 +103,50 @@ class OrdemServicoHistoricoView(
 
         serializer = HistoricoOrdemServicoLeituraSerializer(
             registros,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoTecnicosElegiveisView(
+    APIView
+):
+    # O queryset de OrdemServico faz o PermissaoPadraoGlobal exigir
+    # view_ordemservico; a lista em si é de colaboradores.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request
+    ):
+        colaboradores = (
+            Colaborador.objects
+            .select_related("usuario")
+            .order_by("nome", "id")
+        )
+
+        # A mesma regra da definição e da redefinição decide quem entra,
+        # então a lista traz exatamente os técnicos que elas aceitam.
+        tecnicos = [
+            colaborador
+            for colaborador in colaboradores
+            if obter_mensagem_inelegibilidade_tecnico(colaborador) is None
+        ]
+
+        serializer = TecnicoElegivelLeituraSerializer(
+            tecnicos,
             many=True
         )
 
