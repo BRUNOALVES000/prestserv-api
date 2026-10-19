@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from clientes.models import Cliente
-from colaboradores.enums import CargoAcessoEnum
+from colaboradores.elegibilidade import obter_mensagem_inelegibilidade
 from colaboradores.models import Colaborador
 from servicos.models import Servico
 from .enums import (
@@ -44,11 +44,6 @@ UNIDADES_FIXO_PERMITIDAS = frozenset({
     UnidadeMedidaEnum.DIA.value,
 })
 
-CARGOS_AVALIADOR_PERMITIDOS = frozenset({
-    CargoAcessoEnum.TECNICO.value,
-    CargoAcessoEnum.GESTOR.value,
-})
-
 VALOR_MAXIMO_ORCAMENTO = Decimal("99999999.99")
 
 
@@ -77,61 +72,25 @@ class ValidacaoAvaliadorMixin:
         avaliador,
         campo_erro=None
     ):
-        if not avaliador.ativo:
-            self._erro_elegibilidade_avaliador(
-                campo_erro,
-                "O avaliador está inativo."
+        mensagem = obter_mensagem_inelegibilidade(
+            avaliador,
+            papel="avaliador",
+            permissao="orcamentos.avaliar_orcamento",
+            mensagem_cargo=(
+                "A avaliação técnica deve ser "
+                "atribuída a um Técnico ou Gestor."
+            ),
+            mensagem_permissao=(
+                "O avaliador não possui permissão "
+                "para realizar avaliações "
+                "de orçamento."
             )
+        )
 
-        if not avaliador.acesso_sistema:
+        if mensagem:
             self._erro_elegibilidade_avaliador(
                 campo_erro,
-                (
-                    "O avaliador não possui "
-                    "acesso ao sistema."
-                )
-            )
-
-        if avaliador.usuario is None:
-            self._erro_elegibilidade_avaliador(
-                campo_erro,
-                (
-                    "O avaliador não possui "
-                    "usuário vinculado."
-                )
-            )
-
-        if not avaliador.usuario.is_active:
-            self._erro_elegibilidade_avaliador(
-                campo_erro,
-                (
-                    "O usuário vinculado ao avaliador "
-                    "está inativo."
-                )
-            )
-
-        if (
-            avaliador.cargo
-            not in CARGOS_AVALIADOR_PERMITIDOS
-        ):
-            self._erro_elegibilidade_avaliador(
-                campo_erro,
-                (
-                    "A avaliação técnica deve ser "
-                    "atribuída a um Técnico ou Gestor."
-                )
-            )
-
-        if not avaliador.usuario.has_perm(
-            "orcamentos.avaliar_orcamento"
-        ):
-            self._erro_elegibilidade_avaliador(
-                campo_erro,
-                (
-                    "O avaliador não possui permissão "
-                    "para realizar avaliações "
-                    "de orçamento."
-                )
+                mensagem
             )
 
     def _erro_elegibilidade_avaliador(
