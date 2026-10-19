@@ -8,9 +8,12 @@ from config.permissoes import PermissaoPadraoGlobal
 
 from .models import HistoricoOrdemServico, OrdemServico
 from .serializers import (
+    CancelarOrdemServicoSerializer,
+    DefinirOrdemServicoSerializer,
     HistoricoOrdemServicoLeituraSerializer,
     OrdemServicoDetalheSerializer,
     OrdemServicoListaSerializer,
+    RedefinirOrdemServicoSerializer,
 )
 
 
@@ -102,5 +105,152 @@ class OrdemServicoHistoricoView(
 
         return Response(
             serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoDefinirView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = DefinirOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço definida "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoRedefinirView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = RedefinirOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço redefinida "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoCancelarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = CancelarOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço cancelada "
+                    "com sucesso."
+                ),
+            },
             status=status.HTTP_200_OK
         )
