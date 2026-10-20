@@ -95,6 +95,9 @@ class AcessoTests(OrdemServicoTestCase):
 ACOES = [
     "ordens-servico-definir",
     "ordens-servico-redefinir",
+    "ordens-servico-iniciar",
+    "ordens-servico-pausar",
+    "ordens-servico-continuar",
     "ordens-servico-cancelar",
 ]
 

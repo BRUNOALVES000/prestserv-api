@@ -28,43 +28,13 @@ MENSAGEM_SEM_PERMISSAO_CANCELAMENTO = (
     "O usuário não possui permissão para cancelar ordens de serviço."
 )
 
+MENSAGEM_SEM_PERMISSAO_EXECUCAO = (
+    "O usuário não possui permissão para executar ordens de serviço."
+)
 
-# Início, pausa e conclusão pela função central do fluxo, sem passar
-# pelas rotas do técnico.
-PASSOS_EXECUCAO = {
-    "AGUARDANDO_EXECUCAO": [],
-    "EM_EXECUCAO": [
-        (
-            StatusOrdemServicoEnum.EM_EXECUCAO,
-            AcaoHistoricoOrdemServicoEnum.INICIO,
-            {},
-        ),
-    ],
-    "PAUSADA": [
-        (
-            StatusOrdemServicoEnum.EM_EXECUCAO,
-            AcaoHistoricoOrdemServicoEnum.INICIO,
-            {},
-        ),
-        (
-            StatusOrdemServicoEnum.PAUSADA,
-            AcaoHistoricoOrdemServicoEnum.PAUSA,
-            {"motivo_pausa": "FALTA_MATERIAL"},
-        ),
-    ],
-    "CONCLUIDA": [
-        (
-            StatusOrdemServicoEnum.EM_EXECUCAO,
-            AcaoHistoricoOrdemServicoEnum.INICIO,
-            {},
-        ),
-        (
-            StatusOrdemServicoEnum.CONCLUIDA,
-            AcaoHistoricoOrdemServicoEnum.CONCLUSAO,
-            {},
-        ),
-    ],
-}
+MENSAGEM_SEM_PERMISSAO_PAUSA = (
+    "O usuário não possui permissão para pausar ordens de serviço."
+)
 
 
 def permissoes_ordem_servico(*codenames):
@@ -200,9 +170,10 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
 
     def ordem_servico_em(self, status, **definicao):
         """
-        OS levada até o status pelo fluxo: a definição e o cancelamento
-        pela API; o início, a pausa e a conclusão pela função central, com
-        o usuário do técnico responsável.
+        OS levada até o status pelo fluxo: a definição, o início, a pausa e
+        o cancelamento pela API, com o usuário de cada ação; a conclusão,
+        que ainda não tem rota, pela função central, com o usuário do
+        técnico responsável.
         """
         ordem_servico = self.nova_ordem_servico()
 
@@ -221,15 +192,21 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             ),
             200
         )
+
+        if status in ("EM_EXECUCAO", "PAUSADA", "CONCLUIDA"):
+            self.assertResposta(self.iniciar(ordem_servico.id), 200)
+
+        if status == "PAUSADA":
+            self.assertResposta(self.pausar(ordem_servico.id), 200)
+
         ordem_servico.refresh_from_db()
 
-        for status_novo, acao, campos in PASSOS_EXECUCAO[status]:
+        if status == "CONCLUIDA":
             registrar_transicao(
                 ordem_servico,
-                status_novo,
-                acao,
-                ordem_servico.tecnico_responsavel.usuario,
-                **campos
+                StatusOrdemServicoEnum.CONCLUIDA,
+                AcaoHistoricoOrdemServicoEnum.CONCLUSAO,
+                ordem_servico.tecnico_responsavel.usuario
             )
 
         return ordem_servico
@@ -244,6 +221,7 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             "data_prevista": ordem_servico.data_prevista,
             "observacoes_definicao": ordem_servico.observacoes_definicao,
             "definido_em": ordem_servico.definido_em,
+            "iniciado_em": ordem_servico.iniciado_em,
             "cancelado_em": ordem_servico.cancelado_em,
             "cancelado_por": ordem_servico.cancelado_por_id,
             "motivo_cancelamento": ordem_servico.motivo_cancelamento,
@@ -314,5 +292,48 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
                 if dados is None
                 else dados
             ),
+            format="json"
+        )
+
+    # Ações do técnico pela API, por padrão com o usuário do técnico
+    # responsável atual
+
+    def usuario_do_tecnico(self, ordem_servico_id):
+        # Lido de novo do banco: uma cópia antiga do usuário guardaria o
+        # is_active e as permissões de uma leitura anterior.
+        return (
+            OrdemServico.objects
+            .select_related("tecnico_responsavel__usuario")
+            .get(pk=ordem_servico_id)
+            .tecnico_responsavel
+            .usuario
+        )
+
+    def iniciar(self, ordem_servico_id, usuario=None):
+        return self.como(
+            usuario or self.usuario_do_tecnico(ordem_servico_id)
+        ).post(
+            url("ordens-servico-iniciar", ordem_servico_id),
+            format="json"
+        )
+
+    def pausar(self, ordem_servico_id, dados=None, usuario=None):
+        return self.como(
+            usuario or self.usuario_do_tecnico(ordem_servico_id)
+        ).post(
+            url("ordens-servico-pausar", ordem_servico_id),
+            (
+                {"motivo_pausa": "FIM_EXPEDIENTE"}
+                if dados is None
+                else dados
+            ),
+            format="json"
+        )
+
+    def continuar(self, ordem_servico_id, usuario=None):
+        return self.como(
+            usuario or self.usuario_do_tecnico(ordem_servico_id)
+        ).post(
+            url("ordens-servico-continuar", ordem_servico_id),
             format="json"
         )

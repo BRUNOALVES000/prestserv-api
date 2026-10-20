@@ -1,10 +1,14 @@
 from datetime import timedelta
 
 from colaboradores.models import Colaborador
-from orcamentos.tests.base import criar_colaborador, hoje
+from orcamentos.tests.base import Usuario, criar_colaborador, hoje
 
-from ..models import OrdemServico
-from .base import OrdemServicoTestCase, criar_tecnico
+from ..models import HistoricoOrdemServico, OrdemServico
+from .base import (
+    MENSAGEM_SEM_PERMISSAO_EXECUCAO,
+    OrdemServicoTestCase,
+    criar_tecnico,
+)
 
 
 MENSAGEM_CARGO = (
@@ -228,4 +232,146 @@ class ElegibilidadeTecnicoTests(OrdemServicoTestCase):
         self.assertEqual(
             OrdemServico.objects.get(pk=ordem_servico.pk).tecnico_responsavel,
             self.gestor_executor
+        )
+
+
+class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
+    """
+    Nas ações do próprio técnico, a elegibilidade dele é conferida de novo,
+    depois da permissão e da checagem do técnico responsável.
+    """
+
+    def acoes(self):
+        # (ação, status em que ela vale, atalho, verbo da mensagem)
+        return [
+            ("iniciar", "AGUARDANDO_EXECUCAO", self.iniciar, "iniciar"),
+            ("pausar", "EM_EXECUCAO", self.pausar, "pausar"),
+            ("continuar", "PAUSADA", self.continuar, "retomar"),
+        ]
+
+    def test_tecnico_que_perdeu_a_elegibilidade_recebe_400_nas_acoes_dele(
+        self
+    ):
+        # Os requisitos que o técnico pode perder e continuar passando pela
+        # permissão: o colaborador inativo continua com os tokens já
+        # emitidos, o acesso ao sistema retirado pelo admin não desativa o
+        # usuário, e a troca de cargo mantém o usuário ativo.
+        perdas = [
+            ("inativo", {"ativo": False}, "O técnico está inativo."),
+            (
+                "sem acesso ao sistema",
+                {"acesso_sistema": False},
+                "O técnico não possui acesso ao sistema.",
+            ),
+            ("cargo ATENDENTE", {"cargo": "ATENDENTE"}, MENSAGEM_CARGO),
+        ]
+
+        for acao, status, executar, _ in self.acoes():
+            for descricao, campos, mensagem in perdas:
+                with self.subTest(acao, perda=descricao):
+                    tecnico = criar_tecnico(f"Técnico {acao} {descricao}")
+                    ordem_servico = self.ordem_servico_em(
+                        status,
+                        tecnico=tecnico
+                    )
+                    Colaborador.objects.filter(pk=tecnico.pk).update(
+                        **campos
+                    )
+                    antes = self.estado(ordem_servico.id)
+
+                    self.assertResposta(
+                        executar(ordem_servico.id),
+                        400,
+                        {"tecnico_responsavel": [mensagem]}
+                    )
+                    self.assertNaoMudou(ordem_servico.id, antes)
+
+    def test_requisitos_barrados_antes_pelo_403(self):
+        # Sem usuário vinculado, ninguém é o técnico responsável; com o
+        # usuário inativo ou sem a permissão de execução, quem faz a
+        # requisição não tem a permissão. Nos três casos, o 403 vem antes
+        # da elegibilidade. Fora dos testes, o usuário inativo nem chega
+        # aqui: o login recusa a requisição.
+        for acao, status, executar, verbo in self.acoes():
+            with self.subTest(acao, perda="sem usuário vinculado"):
+                tecnico = criar_tecnico(f"Sem Usuário {acao}")
+                ordem_servico = self.ordem_servico_em(status, tecnico=tecnico)
+                usuario_antigo = Usuario.objects.get(pk=tecnico.usuario_id)
+                Colaborador.objects.filter(pk=tecnico.pk).update(usuario=None)
+                antes = self.estado(ordem_servico.id)
+
+                self.assertResposta(
+                    executar(ordem_servico.id, usuario=usuario_antigo),
+                    403,
+                    {
+                        "detail": (
+                            f"Somente o técnico responsável pode {verbo} "
+                            "esta ordem de serviço."
+                        )
+                    }
+                )
+                self.assertNaoMudou(ordem_servico.id, antes)
+
+            with self.subTest(acao, perda="usuário inativo"):
+                tecnico = criar_tecnico(f"Usuário Inativo {acao}")
+                ordem_servico = self.ordem_servico_em(status, tecnico=tecnico)
+                Usuario.objects.filter(pk=tecnico.usuario_id).update(
+                    is_active=False
+                )
+                antes = self.estado(ordem_servico.id)
+
+                self.assertResposta(
+                    executar(ordem_servico.id),
+                    403,
+                    {"detail": MENSAGEM_SEM_PERMISSAO_EXECUCAO}
+                )
+                self.assertNaoMudou(ordem_servico.id, antes)
+
+            with self.subTest(acao, perda="sem executar_ordem_servico"):
+                tecnico = criar_tecnico(f"Sem Permissão {acao}")
+                ordem_servico = self.ordem_servico_em(status, tecnico=tecnico)
+                Usuario.objects.get(
+                    pk=tecnico.usuario_id
+                ).user_permissions.clear()
+                antes = self.estado(ordem_servico.id)
+
+                self.assertResposta(
+                    executar(ordem_servico.id),
+                    403,
+                    {"detail": MENSAGEM_SEM_PERMISSAO_EXECUCAO}
+                )
+                self.assertNaoMudou(ordem_servico.id, antes)
+
+    def test_gestor_como_executor_nas_acoes_do_tecnico(self):
+        ordem_servico = self.ordem_servico_em(
+            "AGUARDANDO_EXECUCAO",
+            tecnico=self.gestor_executor
+        )
+
+        for executar in (self.iniciar, self.pausar, self.continuar):
+            self.assertResposta(executar(ordem_servico.id), 200)
+
+        self.assertEqual(
+            [
+                (registro.acao, registro.usuario)
+                for registro in HistoricoOrdemServico.objects.filter(
+                    ordem_servico=ordem_servico
+                ).order_by("id")
+            ],
+            [
+                ("DEFINICAO", self.usuario_definicao_ordem_servico),
+                ("INICIO", self.gestor_executor.usuario),
+                ("PAUSA", self.gestor_executor.usuario),
+                ("RETOMADA", self.gestor_executor.usuario),
+            ]
+        )
+
+    def test_na_pausa_a_elegibilidade_vem_antes_da_regra_da_descricao(self):
+        ordem_servico = self.ordem_servico_em("EM_EXECUCAO")
+        Colaborador.objects.filter(pk=self.tecnico.pk).update(ativo=False)
+
+        self.assertResposta(
+            self.pausar(ordem_servico.id, {"motivo_pausa": "OUTRO"}),
+            400,
+            {"tecnico_responsavel": ["O técnico está inativo."]}
         )
