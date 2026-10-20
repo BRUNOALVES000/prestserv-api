@@ -49,7 +49,8 @@ TRANSICOES_PERMITIDAS = {
         StatusOrdemServicoEnum.EM_EXECUCAO,
         AcaoHistoricoOrdemServicoEnum.INICIO,
     ): "ordens_servico.executar_ordem_servico",
-    # O gestor também pausa, com definir_ordem_servico.
+    # Na pausa de exceção, quem não é o técnico responsável também pausa,
+    # com definir_ordem_servico.
     (
         StatusOrdemServicoEnum.EM_EXECUCAO,
         StatusOrdemServicoEnum.PAUSADA,

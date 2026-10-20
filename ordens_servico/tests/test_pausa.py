@@ -26,7 +26,7 @@ MENSAGEM_OUTRO = (
     "Descreva o motivo da pausa quando a opção Outro for selecionada."
 )
 
-MENSAGEM_PAUSA_PELO_GESTOR = (
+MENSAGEM_PAUSA_GESTOR_NAO_RESPONSAVEL = (
     "A descrição é obrigatória na pausa feita por quem não é o técnico "
     "responsável."
 )
@@ -42,7 +42,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
             acao="PAUSA"
         )
 
-    def pausa_pelo_gestor(self, ordem_servico_id, dados):
+    def pausa_gestor_nao_responsavel(self, ordem_servico_id, dados):
         return self.pausar(
             ordem_servico_id,
             dados,
@@ -86,7 +86,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
                 instante,
                 "FALTA_MATERIAL",
                 "Faltou disjuntor.",
-                {"pausa_pelo_gestor": False},
+                {"pausa_gestor_nao_responsavel": False},
             )
         )
 
@@ -144,10 +144,13 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
             "Cliente pediu para parar."
         )
 
-    def test_gestor_pausa_quando_o_tecnico_elegivel_esta_indisponivel(self):
+    def test_gestor_nao_responsavel_pausa_com_o_tecnico_elegivel_indisponivel(
+        self
+    ):
         # O técnico continua elegível, mas está indisponível: sem contato,
-        # acidentado ou passando mal. O gestor pausa no lugar dele, com o
-        # motivo desse caso, e o histórico registra quem pausou.
+        # acidentado ou passando mal. Um gestor que não é o técnico
+        # responsável pausa no lugar dele, com o motivo desse caso, e o
+        # histórico registra quem pausou.
         self.assertEqual(
             OrdemServico.objects.get(
                 pk=self.ordem_servico.pk
@@ -167,10 +170,13 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
         instante = instante_local(hoje() + timedelta(days=1), time(11, 0))
 
         with relogio_em(instante):
-            resposta = self.pausa_pelo_gestor(self.ordem_servico.id, {
-                "motivo_pausa": "INDISPONIBILIDADE_TECNICO",
-                "descricao": "  O técnico não atende o telefone.  ",
-            })
+            resposta = self.pausa_gestor_nao_responsavel(
+                self.ordem_servico.id,
+                {
+                    "motivo_pausa": "INDISPONIBILIDADE_TECNICO",
+                    "descricao": "  O técnico não atende o telefone.  ",
+                }
+            )
 
         self.assertResposta(resposta, 200, {
             "id": self.ordem_servico.id,
@@ -203,7 +209,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
                 instante,
                 "INDISPONIBILIDADE_TECNICO",
                 "O técnico não atende o telefone.",
-                {"pausa_pelo_gestor": True},
+                {"pausa_gestor_nao_responsavel": True},
             )
         )
 
@@ -219,13 +225,13 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
                 "PAUSA",
                 self.usuario_definicao_ordem_servico.id,
                 "Definição OS",
-                {"pausa_pelo_gestor": True},
+                {"pausa_gestor_nao_responsavel": True},
             )
         )
 
-    def test_gestor_pausa_com_o_tecnico_inelegivel(self):
-        # A pausa pelo gestor não confere a elegibilidade do técnico,
-        # porque existe para quando ele não pode pausar.
+    def test_gestor_nao_responsavel_pausa_com_o_tecnico_inelegivel(self):
+        # A pausa pelo gestor não responsável não confere a elegibilidade do
+        # técnico, porque existe para quando ele não pode pausar.
         for descricao, tecnico, _ in tecnicos_inelegiveis():
             with self.subTest(descricao):
                 ordem_servico = self.nova_ordem_servico(
@@ -234,18 +240,23 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
                     data_prevista=hoje()
                 )
 
-                resposta = self.pausa_pelo_gestor(ordem_servico.id, {
-                    "motivo_pausa": "INDISPONIBILIDADE_TECNICO",
-                    "descricao": "O técnico não tem como pausar.",
-                })
+                resposta = self.pausa_gestor_nao_responsavel(
+                    ordem_servico.id,
+                    {
+                        "motivo_pausa": "INDISPONIBILIDADE_TECNICO",
+                        "descricao": "O técnico não tem como pausar.",
+                    }
+                )
 
                 self.assertResposta(resposta, 200)
                 self.assertEqual(
                     self.registro_da_pausa(ordem_servico).dados,
-                    {"pausa_pelo_gestor": True}
+                    {"pausa_gestor_nao_responsavel": True}
                 )
 
-    def test_gestor_sem_descricao_recebe_a_mensagem_da_regra(self):
+    def test_gestor_nao_responsavel_sem_descricao_recebe_a_mensagem_da_regra(
+        self
+    ):
         # Com qualquer motivo, e com a descrição ausente, vazia ou só com
         # espaços, a mensagem é a da regra, e não a do campo em branco.
         antes = self.estado(self.ordem_servico.id)
@@ -258,12 +269,12 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
             ):
                 with self.subTest(motivo=motivo, descricao=descricao):
                     self.assertResposta(
-                        self.pausa_pelo_gestor(
+                        self.pausa_gestor_nao_responsavel(
                             self.ordem_servico.id,
                             {"motivo_pausa": motivo, **extra}
                         ),
                         400,
-                        {"descricao": [MENSAGEM_PAUSA_PELO_GESTOR]}
+                        {"descricao": [MENSAGEM_PAUSA_GESTOR_NAO_RESPONSAVEL]}
                     )
 
         self.assertNaoMudou(self.ordem_servico.id, antes)
@@ -404,7 +415,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
     def test_tecnico_responsavel_que_tambem_define_pausa_como_tecnico(self):
         # O técnico responsável pausa sempre como técnico, mesmo que também
         # possa definir ordens de serviço: sem descrição, fora o motivo
-        # Outro, e sem a marca da pausa pelo gestor.
+        # Outro, e sem a marca da pausa pelo gestor não responsável.
         ordem_servico = self.ordem_servico_em(
             "EM_EXECUCAO",
             tecnico=self.gestor_executor
@@ -416,13 +427,13 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
         self.assertResposta(self.pausar(ordem_servico.id), 200)
         self.assertEqual(
             self.registro_da_pausa(ordem_servico).dados,
-            {"pausa_pelo_gestor": False}
+            {"pausa_gestor_nao_responsavel": False}
         )
 
-    def test_tecnico_responsavel_inelegivel_nao_pausa_como_gestor(self):
+    def test_tecnico_responsavel_inelegivel_nao_faz_a_pausa_de_excecao(self):
         # Pela mesma regra, o gestor executor que perdeu a elegibilidade
-        # não pausa a própria OS; quem define as ordens de serviço pausa
-        # por ele.
+        # não faz a pausa de exceção na própria OS: outro usuário que define
+        # as ordens de serviço pausa por ele.
         ordem_servico = self.ordem_servico_em(
             "EM_EXECUCAO",
             tecnico=self.gestor_executor
@@ -446,7 +457,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
         self.assertNaoMudou(ordem_servico.id, antes)
 
         self.assertResposta(
-            self.pausa_pelo_gestor(ordem_servico.id, {
+            self.pausa_gestor_nao_responsavel(ordem_servico.id, {
                 "motivo_pausa": "INDISPONIBILIDADE_TECNICO",
                 "descricao": "O gestor executor foi afastado.",
             }),
@@ -476,9 +487,12 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
 
         self.assertResposta(self.pausar(ordem_servico.id), 200)
 
-    def test_ordem_servico_sem_tecnico_so_e_pausada_pelo_gestor(self):
+    def test_ordem_servico_sem_tecnico_so_e_pausada_pelo_gestor_nao_responsavel(
+        self
+    ):
         # Pela API, a OS em execução sempre tem técnico. Sem ele, ninguém é
-        # o técnico responsável, e só a pausa pelo gestor é aceita.
+        # o técnico responsável, e só a pausa pelo gestor não responsável é
+        # aceita.
         ordem_servico = self.nova_ordem_servico(
             status="EM_EXECUCAO",
             data_prevista=hoje()
@@ -490,7 +504,7 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
             {"detail": MENSAGEM_NAO_RESPONSAVEL}
         )
         self.assertResposta(
-            self.pausa_pelo_gestor(ordem_servico.id, {
+            self.pausa_gestor_nao_responsavel(ordem_servico.id, {
                 "motivo_pausa": "OUTRO",
                 "descricao": "OS sem técnico responsável.",
             }),

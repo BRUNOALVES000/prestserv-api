@@ -167,9 +167,12 @@ class ContinuarOrdemServicoTests(OrdemServicoTestCase):
             self.gestor_executor.usuario
         )
 
-    def test_pausa_pelo_gestor_troca_de_tecnico_e_retomada_pelo_novo(self):
-        # O técnico fica indisponível em plena execução: o gestor pausa,
-        # troca o técnico, e o novo técnico retoma.
+    def test_pausa_gestor_nao_responsavel_troca_de_tecnico_e_retomada_pelo_novo(
+        self
+    ):
+        # O técnico fica indisponível em plena execução: um gestor que não é
+        # o técnico responsável pausa, troca o técnico, e o novo técnico
+        # retoma.
         ordem_servico = self.ordem_servico_em("EM_EXECUCAO")
         Colaborador.objects.filter(pk=self.tecnico.pk).update(ativo=False)
 

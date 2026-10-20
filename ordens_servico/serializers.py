@@ -144,9 +144,9 @@ class ValidacaoUsuarioExecucaoMixin:
 
     def _validar_usuario_pausa(self, tecnico):
         """
-        Confere quem pode pausar e devolve True quando a pausa é feita por
-        quem não é o técnico responsável, com a permissão de definir
-        ordens de serviço (a pausa pelo gestor).
+        Confere quem pode pausar e devolve True na pausa de exceção, feita
+        por quem pode definir ordens de serviço e não é o técnico
+        responsável (a pausa pelo gestor não responsável).
         """
         request = self.context["request"]
 
@@ -798,7 +798,7 @@ class PausarOrdemServicoSerializer(
             ordem_servico
         )
 
-        pausa_pelo_gestor = self._validar_usuario_pausa(
+        pausa_gestor_nao_responsavel = self._validar_usuario_pausa(
             tecnico
         )
 
@@ -807,11 +807,11 @@ class PausarOrdemServicoSerializer(
             ""
         )
 
-        if pausa_pelo_gestor:
-            # A pausa pelo gestor não confere a elegibilidade do técnico,
-            # porque existe para quando ele não pode pausar: ficou
-            # inelegível ou está indisponível. Quem pausa no lugar dele
-            # sempre descreve o motivo.
+        if pausa_gestor_nao_responsavel:
+            # A pausa pelo gestor não responsável não confere a
+            # elegibilidade do técnico, porque existe para quando ele não
+            # pode pausar: ficou inelegível ou está indisponível. Quem pausa
+            # no lugar dele sempre descreve o motivo.
             if not descricao:
                 raise serializers.ValidationError({
                     "descricao": (
@@ -848,13 +848,16 @@ class PausarOrdemServicoSerializer(
         )
 
         # Repete as validações com a OS bloqueada.
-        pausa_pelo_gestor = self._validar_pausa(
+        pausa_gestor_nao_responsavel = self._validar_pausa(
             ordem_servico,
             validated_data
         )
 
-        # A marca guarda se quem pausou era o técnico responsável naquele
-        # momento, porque uma redefinição durante a pausa pode trocá-lo.
+        # A marca diz se a pausa foi a de exceção, feita por quem não era o
+        # técnico responsável naquele momento. Por isso o nome fala do
+        # responsável, e não do cargo: o gestor que é o técnico responsável
+        # pausa como técnico e grava False. A marca fica no registro porque
+        # uma redefinição durante a pausa pode trocar o técnico.
         registrar_transicao(
             ordem_servico,
             StatusOrdemServicoEnum.PAUSADA,
@@ -863,7 +866,7 @@ class PausarOrdemServicoSerializer(
             motivo_pausa=validated_data["motivo_pausa"],
             descricao=validated_data.get("descricao", ""),
             dados={
-                "pausa_pelo_gestor": pausa_pelo_gestor,
+                "pausa_gestor_nao_responsavel": pausa_gestor_nao_responsavel,
             }
         )
 

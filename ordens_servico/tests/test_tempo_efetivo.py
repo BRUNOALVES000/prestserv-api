@@ -77,7 +77,7 @@ class TempoEfetivoTests(OrdemServicoTestCase):
         self.assertEqual(self.tempo(ordem_servico, time(9, 30)), 90 * MINUTO)
         self.assertEqual(self.tempo(ordem_servico, time(10, 0)), 2 * HORA)
 
-    def test_varias_pausas_inclusive_pelo_gestor(self):
+    def test_varias_pausas_inclusive_pelo_gestor_nao_responsavel(self):
         ordem_servico = self.aguardando()
 
         self.executar(ordem_servico, [
