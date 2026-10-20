@@ -10,6 +10,7 @@ from orcamentos.serializers import NomeUsuarioMixin
 
 from .enums import (
     AcaoHistoricoOrdemServicoEnum,
+    MotivoPausaEnum,
     PrioridadeOrdemServicoEnum,
     StatusOrdemServicoEnum,
 )
@@ -98,6 +99,96 @@ class ValidacaoUsuarioDefinicaoMixin:
                 "O usuário não possui permissão "
                 "para definir ordens de serviço."
             )
+
+
+class ValidacaoUsuarioExecucaoMixin:
+    """
+    Ações de execução da ordem de serviço: só o técnico responsável atual
+    executa, e a permissão de execução sozinha não basta.
+    """
+
+    def _obter_tecnico_responsavel(self, ordem_servico):
+        # Relido do banco a cada validação, com o usuário e as permissões
+        # atuais. Sem técnico, devolve None.
+        return (
+            Colaborador.objects
+            .select_related("usuario")
+            .filter(pk=ordem_servico.tecnico_responsavel_id)
+            .first()
+        )
+
+    def _e_tecnico_responsavel(self, tecnico):
+        request = self.context["request"]
+
+        return (
+            tecnico is not None
+            and tecnico.usuario_id == request.user.id
+        )
+
+    def _validar_usuario_execucao(self, tecnico, verbo):
+        request = self.context["request"]
+
+        if not request.user.has_perm(
+            "ordens_servico.executar_ordem_servico"
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para executar ordens de serviço."
+            )
+
+        if not self._e_tecnico_responsavel(tecnico):
+            raise PermissionDenied(
+                f"Somente o técnico responsável pode {verbo} "
+                "esta ordem de serviço."
+            )
+
+    def _validar_usuario_pausa(self, tecnico):
+        """
+        Confere quem pode pausar e devolve True quando a pausa é feita por
+        quem não é o técnico responsável, com a permissão de definir
+        ordens de serviço (a pausa pelo gestor).
+        """
+        request = self.context["request"]
+
+        # O técnico responsável pausa sempre como técnico, mesmo que também
+        # possa definir ordens de serviço.
+        if self._e_tecnico_responsavel(tecnico):
+            self._validar_usuario_execucao(
+                tecnico,
+                "pausar"
+            )
+
+            return False
+
+        if request.user.has_perm(
+            "ordens_servico.definir_ordem_servico"
+        ):
+            return True
+
+        if request.user.has_perm(
+            "ordens_servico.executar_ordem_servico"
+        ):
+            raise PermissionDenied(
+                "Somente o técnico responsável pode pausar "
+                "esta ordem de serviço."
+            )
+
+        raise PermissionDenied(
+            "O usuário não possui permissão "
+            "para pausar ordens de serviço."
+        )
+
+    def _validar_tecnico_responsavel_elegivel(self, tecnico):
+        # O técnico que perdeu a elegibilidade depois da definição não
+        # executa mais a ordem de serviço.
+        mensagem = obter_mensagem_inelegibilidade_tecnico(
+            tecnico
+        )
+
+        if mensagem:
+            raise serializers.ValidationError({
+                "tecnico_responsavel": mensagem
+            })
 
 
 class ItemOrcamentoOrdemServicoLeituraSerializer(
@@ -590,6 +681,237 @@ class RedefinirOrdemServicoSerializer(
             ],
             descricao=validated_data["descricao"],
             dados=dados
+        )
+
+        return ordem_servico
+
+
+class IniciarOrdemServicoSerializer(
+    ValidacaoUsuarioExecucaoMixin,
+    serializers.Serializer
+):
+    def validate(self, dados):
+        self._validar_inicio(
+            self.instance
+        )
+
+        return dados
+
+    def _validar_inicio(self, ordem_servico):
+        # O início independe da data prevista, que é só planejamento.
+        if (ordem_servico.status != StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO.value):
+            raise serializers.ValidationError(
+                "Somente ordens de serviço com status Aguardando "
+                "execução podem ser iniciadas."
+            )
+
+        tecnico = self._obter_tecnico_responsavel(
+            ordem_servico
+        )
+
+        self._validar_usuario_execucao(
+            tecnico,
+            "iniciar"
+        )
+
+        self._validar_tecnico_responsavel_elegivel(
+            tecnico
+        )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ordem_servico = (
+            OrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        # Repete as validações com a OS bloqueada.
+        self._validar_inicio(
+            ordem_servico
+        )
+
+        # A data de início é a do primeiro início: a retomada depois de uma
+        # pausa não a altera.
+        if ordem_servico.iniciado_em is None:
+            ordem_servico.iniciado_em = timezone.now()
+
+        registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.EM_EXECUCAO,
+            AcaoHistoricoOrdemServicoEnum.INICIO,
+            self.context["request"].user,
+            campos_alterados=[
+                "iniciado_em",
+            ]
+        )
+
+        return ordem_servico
+
+
+class PausarOrdemServicoSerializer(
+    ValidacaoUsuarioExecucaoMixin,
+    serializers.Serializer
+):
+    motivo_pausa = serializers.ChoiceField(
+        choices=[
+            (item.value, item.value)
+            for item in MotivoPausaEnum
+        ]
+    )
+
+    # Opcional e aceita em branco: a obrigatoriedade depende de quem pausa
+    # e do motivo, e é conferida nas regras da pausa.
+    descricao = serializers.CharField(
+        max_length=500,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True
+    )
+
+    def validate(self, dados):
+        self._validar_pausa(
+            self.instance,
+            dados
+        )
+
+        return dados
+
+    def _validar_pausa(self, ordem_servico, dados):
+        if (ordem_servico.status != StatusOrdemServicoEnum.EM_EXECUCAO.value):
+            raise serializers.ValidationError(
+                "Somente ordens de serviço com status Em "
+                "execução podem ser pausadas."
+            )
+
+        tecnico = self._obter_tecnico_responsavel(
+            ordem_servico
+        )
+
+        pausa_pelo_gestor = self._validar_usuario_pausa(
+            tecnico
+        )
+
+        descricao = dados.get(
+            "descricao",
+            ""
+        )
+
+        if pausa_pelo_gestor:
+            # A pausa pelo gestor não confere a elegibilidade do técnico,
+            # porque existe para quando ele não pode pausar: ficou
+            # inelegível ou está indisponível. Quem pausa no lugar dele
+            # sempre descreve o motivo.
+            if not descricao:
+                raise serializers.ValidationError({
+                    "descricao": (
+                        "A descrição é obrigatória na pausa feita "
+                        "por quem não é o técnico responsável."
+                    )
+                })
+
+            return True
+
+        self._validar_tecnico_responsavel_elegivel(
+            tecnico
+        )
+
+        if (
+            dados["motivo_pausa"] == MotivoPausaEnum.OUTRO.value
+            and not descricao
+        ):
+            raise serializers.ValidationError({
+                "descricao": (
+                    "Descreva o motivo da pausa quando "
+                    "a opção Outro for selecionada."
+                )
+            })
+
+        return False
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ordem_servico = (
+            OrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        # Repete as validações com a OS bloqueada.
+        pausa_pelo_gestor = self._validar_pausa(
+            ordem_servico,
+            validated_data
+        )
+
+        # A marca guarda se quem pausou era o técnico responsável naquele
+        # momento, porque uma redefinição durante a pausa pode trocá-lo.
+        registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.PAUSADA,
+            AcaoHistoricoOrdemServicoEnum.PAUSA,
+            self.context["request"].user,
+            motivo_pausa=validated_data["motivo_pausa"],
+            descricao=validated_data.get("descricao", ""),
+            dados={
+                "pausa_pelo_gestor": pausa_pelo_gestor,
+            }
+        )
+
+        return ordem_servico
+
+
+class ContinuarOrdemServicoSerializer(
+    ValidacaoUsuarioExecucaoMixin,
+    serializers.Serializer
+):
+    def validate(self, dados):
+        self._validar_retomada(
+            self.instance
+        )
+
+        return dados
+
+    def _validar_retomada(self, ordem_servico):
+        if (ordem_servico.status != StatusOrdemServicoEnum.PAUSADA.value):
+            raise serializers.ValidationError(
+                "Somente ordens de serviço com status "
+                "Pausada podem ser retomadas."
+            )
+
+        # Depois de uma redefinição durante a pausa, quem retoma é o novo
+        # técnico responsável.
+        tecnico = self._obter_tecnico_responsavel(
+            ordem_servico
+        )
+
+        self._validar_usuario_execucao(
+            tecnico,
+            "retomar"
+        )
+
+        self._validar_tecnico_responsavel_elegivel(
+            tecnico
+        )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ordem_servico = (
+            OrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        # Repete as validações com a OS bloqueada.
+        self._validar_retomada(
+            ordem_servico
+        )
+
+        # A retomada não altera a data do primeiro início.
+        registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.EM_EXECUCAO,
+            AcaoHistoricoOrdemServicoEnum.RETOMADA,
+            self.context["request"].user
         )
 
         return ordem_servico

@@ -10,10 +10,13 @@ from config.permissoes import PermissaoPadraoGlobal
 from .models import HistoricoOrdemServico, OrdemServico
 from .serializers import (
     CancelarOrdemServicoSerializer,
+    ContinuarOrdemServicoSerializer,
     DefinirOrdemServicoSerializer,
     HistoricoOrdemServicoLeituraSerializer,
+    IniciarOrdemServicoSerializer,
     OrdemServicoDetalheSerializer,
     OrdemServicoListaSerializer,
+    PausarOrdemServicoSerializer,
     RedefinirOrdemServicoSerializer,
     TecnicoElegivelLeituraSerializer,
     obter_mensagem_inelegibilidade_tecnico,
@@ -247,6 +250,153 @@ class OrdemServicoRedefinirView(
                 "status": ordem_servico.status,
                 "detail": (
                     "Ordem de serviço redefinida "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoIniciarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = IniciarOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço iniciada "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoPausarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = PausarOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço pausada "
+                    "com sucesso."
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoContinuarView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = ContinuarOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço retomada "
                     "com sucesso."
                 ),
             },
