@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
 from django.db.models.lookups import Exact, In
+from django.utils import timezone
 
 from colaboradores.models import Colaborador
 from uteis.modelos import HistoricoBase
@@ -175,6 +178,52 @@ class OrdemServico(models.Model):
 
     def __str__(self):
         return f"Ordem de serviço #{self.pk}"
+
+    def tempo_efetivo_execucao(self):
+        """
+        Tempo em execução, pelo histórico: a soma dos períodos que começam
+        num início ou numa retomada e terminam no registro seguinte de
+        pausa, conclusão ou cancelamento. O período ainda aberto, com a OS
+        em execução, conta até agora.
+        """
+        abrem_periodo = {
+            AcaoHistoricoOrdemServicoEnum.INICIO.value,
+            AcaoHistoricoOrdemServicoEnum.RETOMADA.value,
+        }
+
+        fecham_periodo = {
+            AcaoHistoricoOrdemServicoEnum.PAUSA.value,
+            AcaoHistoricoOrdemServicoEnum.CONCLUSAO.value,
+            AcaoHistoricoOrdemServicoEnum.CANCELAMENTO.value,
+        }
+
+        total = timedelta()
+        inicio_periodo = None
+
+        # Na ordem de gravação, que é a ordem das ações, para o cálculo não
+        # depender do relógio do servidor. Um período nunca soma menos que
+        # zero.
+        for registro in self.historico.order_by("id"):
+            if registro.acao in abrem_periodo:
+                inicio_periodo = registro.registrado_em
+
+            elif (
+                registro.acao in fecham_periodo
+                and inicio_periodo is not None
+            ):
+                total += max(
+                    registro.registrado_em - inicio_periodo,
+                    timedelta()
+                )
+                inicio_periodo = None
+
+        if inicio_periodo is not None:
+            total += max(
+                timezone.now() - inicio_periodo,
+                timedelta()
+            )
+
+        return total
 
 
 class HistoricoOrdemServico(HistoricoBase):

@@ -308,6 +308,8 @@ class OrdemServicoDetalheSerializer(
 
     tecnico_responsavel_nome = serializers.SerializerMethodField()
 
+    tempo_efetivo_segundos = serializers.SerializerMethodField()
+
     cancelado_por_nome = serializers.SerializerMethodField()
 
     class Meta:
@@ -341,6 +343,7 @@ class OrdemServicoDetalheSerializer(
 
             "iniciado_em",
             "concluido_em",
+            "tempo_efetivo_segundos",
 
             "cancelado_em",
             "cancelado_por",
@@ -349,6 +352,13 @@ class OrdemServicoDetalheSerializer(
         ]
 
         read_only_fields = fields
+
+    def get_tempo_efetivo_segundos(self, obj):
+        # Em segundos inteiros. Com a OS em execução, conta até o momento
+        # da leitura.
+        return int(
+            obj.tempo_efetivo_execucao().total_seconds()
+        )
 
     def get_cancelado_por_nome(self, obj):
         return self._obter_nome_usuario(obj.cancelado_por)
