@@ -8,6 +8,7 @@ ROTAS = [
     ("ordens-servico-listar", False),
     ("ordens-servico-detalhar", True),
     ("ordens-servico-historico", True),
+    ("ordens-servico-conclusao", True),
 ]
 
 
@@ -53,7 +54,7 @@ class AcessoTests(OrdemServicoTestCase):
                         "detail": MENSAGEM_SEM_PERMISSAO_MODEL
                     })
 
-    def test_view_ordemservico_basta_para_as_tres_rotas(self):
+    def test_view_ordemservico_basta_para_as_leituras(self):
         for nome, com_id in ROTAS:
             with self.subTest(nome):
                 resposta = self.requisitar(
@@ -98,6 +99,7 @@ ACOES = [
     "ordens-servico-iniciar",
     "ordens-servico-pausar",
     "ordens-servico-continuar",
+    "ordens-servico-concluir",
     "ordens-servico-cancelar",
 ]
 
@@ -148,3 +150,73 @@ class AcessoAcoesTests(OrdemServicoTestCase):
                         404,
                         {"detail": "No OrdemServico matches the given query."}
                     )
+
+    def test_edicao_da_conclusao_exige_autenticacao_e_busca_a_os_antes(self):
+        # Como nas ações, a edição só exige login na view, e a OS é buscada
+        # antes da permissão, conferida no serializer.
+        ordem_servico = self.nova_ordem_servico()
+
+        self.assertResposta(
+            self.como(None).patch(
+                url("ordens-servico-conclusao", ordem_servico.id),
+                {},
+                format="json"
+            ),
+            401,
+            {
+                "detail": (
+                    "As credenciais de autenticação "
+                    "não foram fornecidas."
+                )
+            }
+        )
+
+        for usuario in (
+            self.tecnico.usuario,
+            self.usuario_sem_permissao,
+        ):
+            with self.subTest(usuario.username):
+                self.assertResposta(
+                    self.como(usuario).patch(
+                        url("ordens-servico-conclusao", 999999),
+                        {},
+                        format="json"
+                    ),
+                    404,
+                    {"detail": "No OrdemServico matches the given query."}
+                )
+
+    def test_conclusao_nao_aceita_put_nem_delete(self):
+        # Só a leitura passa pelo PermissaoPadraoGlobal: PUT e DELETE
+        # devolvem 405 a qualquer usuário autenticado, sem mudar nada.
+        ordem_servico = self.ordem_servico_em("EM_EXECUCAO")
+        rota = url("ordens-servico-conclusao", ordem_servico.id)
+        antes = self.estado(ordem_servico.id)
+
+        for metodo in ("put", "delete"):
+            for usuario in (
+                self.tecnico.usuario,
+                self.usuario_consulta_ordem_servico,
+                self.usuario_sem_permissao,
+                self.superusuario,
+            ):
+                with self.subTest(metodo, usuario=usuario.username):
+                    resposta = getattr(self.como(usuario), metodo)(
+                        rota,
+                        {"descricao_solucao": "Troca do disjuntor."},
+                        format="json"
+                    )
+
+                    self.assertResposta(resposta, 405, {
+                        "detail": (
+                            f'Método "{metodo.upper()}" não é permitido.'
+                        )
+                    })
+
+            with self.subTest(metodo, usuario="sem autenticação"):
+                self.assertResposta(
+                    getattr(self.como(None), metodo)(rota, format="json"),
+                    401
+                )
+
+        self.assertNaoMudou(ordem_servico.id, antes)

@@ -3,7 +3,7 @@ from datetime import timedelta
 from colaboradores.models import Colaborador
 from orcamentos.tests.base import Usuario, criar_colaborador, hoje
 
-from ..models import HistoricoOrdemServico, OrdemServico
+from ..models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 from .base import (
     MENSAGEM_SEM_PERMISSAO_EXECUCAO,
     OrdemServicoTestCase,
@@ -13,6 +13,11 @@ from .base import (
 
 MENSAGEM_CARGO = (
     "A ordem de serviço deve ser atribuída a um Técnico ou Gestor."
+)
+
+MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO = (
+    "Somente o técnico responsável pode preencher a Conclusão desta ordem "
+    "de serviço."
 )
 
 
@@ -242,11 +247,49 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
     """
 
     def acoes(self):
-        # (ação, status em que ela vale, atalho, verbo da mensagem)
+        # (ação, status em que ela vale, atalho, mensagem do 403 para quem
+        # não é o técnico responsável)
         return [
-            ("iniciar", "AGUARDANDO_EXECUCAO", self.iniciar, "iniciar"),
-            ("pausar", "EM_EXECUCAO", self.pausar, "pausar"),
-            ("continuar", "PAUSADA", self.continuar, "retomar"),
+            (
+                "iniciar",
+                "AGUARDANDO_EXECUCAO",
+                self.iniciar,
+                "Somente o técnico responsável pode iniciar esta ordem de "
+                "serviço.",
+            ),
+            (
+                "pausar",
+                "EM_EXECUCAO",
+                self.pausar,
+                "Somente o técnico responsável pode pausar esta ordem de "
+                "serviço.",
+            ),
+            (
+                "continuar",
+                "PAUSADA",
+                self.continuar,
+                "Somente o técnico responsável pode retomar esta ordem de "
+                "serviço.",
+            ),
+            (
+                "salvar a Conclusão em execução",
+                "EM_EXECUCAO",
+                self.salvar_conclusao,
+                MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO,
+            ),
+            (
+                "salvar a Conclusão na pausa",
+                "PAUSADA",
+                self.salvar_conclusao,
+                MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO,
+            ),
+            (
+                "concluir",
+                "EM_EXECUCAO",
+                self.concluir,
+                "Somente o técnico responsável pode concluir esta ordem de "
+                "serviço.",
+            ),
         ]
 
     def test_tecnico_que_perdeu_a_elegibilidade_recebe_400_nas_acoes_dele(
@@ -292,7 +335,7 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
         # requisição não tem a permissão. Nos três casos, o 403 vem antes
         # da elegibilidade. Fora dos testes, o usuário inativo nem chega
         # aqui: o login recusa a requisição.
-        for acao, status, executar, verbo in self.acoes():
+        for acao, status, executar, mensagem in self.acoes():
             with self.subTest(acao, perda="sem usuário vinculado"):
                 tecnico = criar_tecnico(f"Sem Usuário {acao}")
                 ordem_servico = self.ordem_servico_em(status, tecnico=tecnico)
@@ -303,12 +346,7 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
                 self.assertResposta(
                     executar(ordem_servico.id, usuario=usuario_antigo),
                     403,
-                    {
-                        "detail": (
-                            f"Somente o técnico responsável pode {verbo} "
-                            "esta ordem de serviço."
-                        )
-                    }
+                    {"detail": mensagem}
                 )
                 self.assertNaoMudou(ordem_servico.id, antes)
 
@@ -348,9 +386,16 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
             tecnico=self.gestor_executor
         )
 
-        for executar in (self.iniciar, self.pausar, self.continuar):
+        for executar in (
+            self.iniciar,
+            self.pausar,
+            self.continuar,
+            self.salvar_conclusao,
+            self.concluir,
+        ):
             self.assertResposta(executar(ordem_servico.id), 200)
 
+        # O salvamento da Conclusão não grava registro.
         self.assertEqual(
             [
                 (registro.acao, registro.usuario)
@@ -363,7 +408,14 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
                 ("INICIO", self.gestor_executor.usuario),
                 ("PAUSA", self.gestor_executor.usuario),
                 ("RETOMADA", self.gestor_executor.usuario),
+                ("CONCLUSAO", self.gestor_executor.usuario),
             ]
+        )
+        self.assertEqual(
+            ConclusaoOrdemServico.objects.get(
+                ordem_servico=ordem_servico
+            ).atualizado_por,
+            self.gestor_executor.usuario
         )
 
     def test_na_pausa_a_elegibilidade_vem_antes_da_regra_da_descricao(self):

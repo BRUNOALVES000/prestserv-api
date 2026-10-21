@@ -2,9 +2,6 @@ from datetime import time, timedelta
 
 from orcamentos.tests.base import hoje, instante_local, relogio_em
 
-from ..enums import AcaoHistoricoOrdemServicoEnum, StatusOrdemServicoEnum
-from ..fluxo import registrar_transicao
-from ..models import OrdemServico
 from .base import OrdemServicoTestCase
 
 
@@ -158,25 +155,28 @@ class TempoEfetivoTests(OrdemServicoTestCase):
 
         self.assertEqual(self.tempo(ordem_servico, time(12, 0)), 2 * HORA)
 
-    def test_conclusao_fecha_o_periodo(self):
-        # A conclusão ainda não tem rota: passa pela função central.
+    def test_conclusao_fecha_o_periodo_e_o_tempo_fica_fixo(self):
         ordem_servico = self.aguardando()
 
         self.executar(ordem_servico, [
             (time(8, 0), self.iniciar, {}),
+            (time(10, 0), self.pausar, {}),
+            (time(13, 0), self.continuar, {}),
+            # Salvar a Conclusão não abre nem fecha período.
+            (time(13, 30), self.salvar_conclusao, {}),
+            (time(14, 30), self.concluir, {}),
         ])
 
-        with self.relogio(time(10, 30)):
-            registrar_transicao(
-                OrdemServico.objects.get(pk=ordem_servico.pk),
-                StatusOrdemServicoEnum.CONCLUIDA,
-                AcaoHistoricoOrdemServicoEnum.CONCLUSAO,
-                self.tecnico.usuario
-            )
+        # Das 8h às 10h e das 13h às 14h30, fixo depois da conclusão.
+        tempo_ate_a_conclusao = 3 * HORA + 30 * MINUTO
 
         self.assertEqual(
-            self.tempo(ordem_servico, time(18, 0)),
-            2 * HORA + 30 * MINUTO
+            self.tempo(ordem_servico, time(15, 0)),
+            tempo_ate_a_conclusao
+        )
+        self.assertEqual(
+            self.tempo(ordem_servico, time(23, 0)),
+            tempo_ate_a_conclusao
         )
 
     def test_segundos_inteiros_truncados(self):

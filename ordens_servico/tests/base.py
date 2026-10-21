@@ -12,8 +12,6 @@ from orcamentos.tests.base import (
     url,
 )
 
-from ..enums import AcaoHistoricoOrdemServicoEnum, StatusOrdemServicoEnum
-from ..fluxo import registrar_transicao
 from ..models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 
 
@@ -34,6 +32,11 @@ MENSAGEM_SEM_PERMISSAO_EXECUCAO = (
 
 MENSAGEM_SEM_PERMISSAO_PAUSA = (
     "O usuário não possui permissão para pausar ordens de serviço."
+)
+
+# Texto que os atalhos gravam na Conclusão quando o teste não passa outro.
+DESCRICAO_SOLUCAO = (
+    "Troca do disjuntor e reaperto das conexões do quadro."
 )
 
 
@@ -170,10 +173,9 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
 
     def ordem_servico_em(self, status, **definicao):
         """
-        OS levada até o status pelo fluxo: a definição, o início, a pausa e
-        o cancelamento pela API, com o usuário de cada ação; a conclusão,
-        que ainda não tem rota, pela função central, com o usuário do
-        técnico responsável.
+        OS levada até o status pelo fluxo, pela API e com o usuário de cada
+        ação: a definição, o início, a pausa, o salvamento da Conclusão, a
+        conclusão e o cancelamento.
         """
         ordem_servico = self.nova_ordem_servico()
 
@@ -199,15 +201,11 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
         if status == "PAUSADA":
             self.assertResposta(self.pausar(ordem_servico.id), 200)
 
-        ordem_servico.refresh_from_db()
-
         if status == "CONCLUIDA":
-            registrar_transicao(
-                ordem_servico,
-                StatusOrdemServicoEnum.CONCLUIDA,
-                AcaoHistoricoOrdemServicoEnum.CONCLUSAO,
-                ordem_servico.tecnico_responsavel.usuario
-            )
+            self.assertResposta(self.salvar_conclusao(ordem_servico.id), 200)
+            self.assertResposta(self.concluir(ordem_servico.id), 200)
+
+        ordem_servico.refresh_from_db()
 
         return ordem_servico
 
@@ -222,9 +220,21 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             "observacoes_definicao": ordem_servico.observacoes_definicao,
             "definido_em": ordem_servico.definido_em,
             "iniciado_em": ordem_servico.iniciado_em,
+            "concluido_em": ordem_servico.concluido_em,
             "cancelado_em": ordem_servico.cancelado_em,
             "cancelado_por": ordem_servico.cancelado_por_id,
             "motivo_cancelamento": ordem_servico.motivo_cancelamento,
+            "conclusao": (
+                ConclusaoOrdemServico.objects
+                .filter(ordem_servico_id=ordem_servico_id)
+                .values(
+                    "descricao_solucao",
+                    "observacoes",
+                    "atualizado_em",
+                    "atualizado_por",
+                )
+                .first()
+            ),
             "historico": HistoricoOrdemServico.objects.filter(
                 ordem_servico_id=ordem_servico_id
             ).count(),
@@ -252,6 +262,9 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
 
     def historico_ordem_servico(self, ordem_servico_id):
         return self.consultar("ordens-servico-historico", ordem_servico_id)
+
+    def conclusao_ordem_servico(self, ordem_servico_id):
+        return self.consultar("ordens-servico-conclusao", ordem_servico_id)
 
     # Ações pela API, com o usuário que tem a permissão de cada uma
 
@@ -335,5 +348,26 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             usuario or self.usuario_do_tecnico(ordem_servico_id)
         ).post(
             url("ordens-servico-continuar", ordem_servico_id),
+            format="json"
+        )
+
+    def salvar_conclusao(self, ordem_servico_id, dados=None, usuario=None):
+        return self.como(
+            usuario or self.usuario_do_tecnico(ordem_servico_id)
+        ).patch(
+            url("ordens-servico-conclusao", ordem_servico_id),
+            (
+                {"descricao_solucao": DESCRICAO_SOLUCAO}
+                if dados is None
+                else dados
+            ),
+            format="json"
+        )
+
+    def concluir(self, ordem_servico_id, usuario=None):
+        return self.como(
+            usuario or self.usuario_do_tecnico(ordem_servico_id)
+        ).post(
+            url("ordens-servico-concluir", ordem_servico_id),
             format="json"
         )
