@@ -15,7 +15,7 @@ from .enums import (
     StatusOrdemServicoEnum,
 )
 from .fluxo import registrar_transicao
-from .models import HistoricoOrdemServico, OrdemServico
+from .models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 
 
 def obter_mensagem_inelegibilidade_tecnico(colaborador):
@@ -125,7 +125,12 @@ class ValidacaoUsuarioExecucaoMixin:
             and tecnico.usuario_id == request.user.id
         )
 
-    def _validar_usuario_execucao(self, tecnico, verbo):
+    def _validar_usuario_execucao(
+        self,
+        tecnico,
+        verbo,
+        complemento="esta ordem de serviço"
+    ):
         request = self.context["request"]
 
         if not request.user.has_perm(
@@ -136,10 +141,12 @@ class ValidacaoUsuarioExecucaoMixin:
                 "para executar ordens de serviço."
             )
 
+        # O complemento fecha a mensagem: a própria ordem de serviço ou a
+        # Conclusão dela.
         if not self._e_tecnico_responsavel(tecnico):
             raise PermissionDenied(
                 f"Somente o técnico responsável pode {verbo} "
-                "esta ordem de serviço."
+                f"{complemento}."
             )
 
     def _validar_usuario_pausa(self, tecnico):
@@ -928,6 +935,131 @@ class ContinuarOrdemServicoSerializer(
         )
 
         return ordem_servico
+
+
+class ConclusaoOrdemServicoSerializer(
+    ValidacaoUsuarioExecucaoMixin,
+    NomeUsuarioMixin,
+    serializers.ModelSerializer
+):
+    """
+    Seção Conclusão da ordem de serviço, o relatório do serviço, na leitura
+    e no salvamento. O salvamento é um rascunho: os textos podem ficar
+    vazios, e a descrição da solução só é exigida na conclusão.
+    """
+
+    descricao_solucao = serializers.CharField(
+        max_length=2000,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True
+    )
+
+    observacoes = serializers.CharField(
+        max_length=1000,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True
+    )
+
+    atualizado_por_nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConclusaoOrdemServico
+
+        fields = [
+            "descricao_solucao",
+            "observacoes",
+            "atualizado_em",
+            "atualizado_por",
+            "atualizado_por_nome",
+        ]
+
+        read_only_fields = [
+            "atualizado_em",
+            "atualizado_por",
+        ]
+
+    def get_atualizado_por_nome(self, obj):
+        return self._obter_nome_usuario(obj.atualizado_por)
+
+    def validate(self, dados):
+        self._validar_edicao(
+            self.instance.ordem_servico
+        )
+
+        return dados
+
+    def _validar_edicao(self, ordem_servico):
+        if ordem_servico.status not in {
+            StatusOrdemServicoEnum.EM_EXECUCAO.value,
+            StatusOrdemServicoEnum.PAUSADA.value,
+        }:
+            raise serializers.ValidationError(
+                "Somente ordens de serviço com status Em execução "
+                "ou Pausada podem ter a Conclusão preenchida."
+            )
+
+        # Só o técnico responsável atual preenche a Conclusão. Aqui não há
+        # a exceção da pausa: quem pode definir as ordens de serviço e não
+        # é o técnico responsável também não a preenche.
+        tecnico = self._obter_tecnico_responsavel(
+            ordem_servico
+        )
+
+        self._validar_usuario_execucao(
+            tecnico,
+            "preencher",
+            "a Conclusão desta ordem de serviço"
+        )
+
+        self._validar_tecnico_responsavel_elegivel(
+            tecnico
+        )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ordem_servico = (
+            OrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.ordem_servico_id)
+        )
+
+        # Repete as validações com a OS bloqueada.
+        self._validar_edicao(
+            ordem_servico
+        )
+
+        conclusao = (
+            ConclusaoOrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        # O campo ausente fica como estava, e salvar o mesmo texto de novo
+        # não é erro. A data e o autor valem para a Conclusão inteira, e o
+        # salvamento não grava registro no histórico.
+        for campo in ("descricao_solucao", "observacoes"):
+            if campo in validated_data:
+                setattr(
+                    conclusao,
+                    campo,
+                    validated_data[campo]
+                )
+
+        conclusao.atualizado_em = timezone.now()
+        conclusao.atualizado_por = self.context["request"].user
+
+        conclusao.save(
+            update_fields=[
+                "descricao_solucao",
+                "observacoes",
+                "atualizado_em",
+                "atualizado_por",
+            ]
+        )
+
+        return conclusao
 
 
 class CancelarOrdemServicoSerializer(

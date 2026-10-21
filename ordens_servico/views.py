@@ -7,9 +7,10 @@ from rest_framework.views import APIView
 from colaboradores.models import Colaborador
 from config.permissoes import PermissaoPadraoGlobal
 
-from .models import HistoricoOrdemServico, OrdemServico
+from .models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 from .serializers import (
     CancelarOrdemServicoSerializer,
+    ConclusaoOrdemServicoSerializer,
     ContinuarOrdemServicoSerializer,
     DefinirOrdemServicoSerializer,
     HistoricoOrdemServicoLeituraSerializer,
@@ -400,6 +401,96 @@ class OrdemServicoContinuarView(
                     "com sucesso."
                 ),
             },
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoConclusaoView(
+    APIView
+):
+    # Leitura e edição da Conclusão, sem PUT e sem DELETE.
+    http_method_names = [
+        "get",
+        "patch",
+    ]
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def get_permissions(self):
+        # Na leitura, o queryset de OrdemServico faz o PermissaoPadraoGlobal
+        # exigir view_ordemservico. Na edição, ele exigiria
+        # change_ordemservico: a permissão de execução e o técnico
+        # responsável são conferidos no serializer, como nas ações.
+        if self.request.method == "GET":
+            return [
+                IsAuthenticated(),
+                PermissaoPadraoGlobal(),
+            ]
+
+        return [
+            IsAuthenticated(),
+        ]
+
+    def _obter_conclusao(self, pk):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        # Toda OS nasce com a Conclusão. Sem ela, a resposta é 404, e não
+        # um erro interno.
+        return get_object_or_404(
+            ConclusaoOrdemServico.objects
+            .select_related(
+                "ordem_servico",
+                "atualizado_por__colaborador",
+            ),
+            ordem_servico=ordem_servico
+        )
+
+    def get(
+        self,
+        request,
+        pk
+    ):
+        conclusao = self._obter_conclusao(pk)
+
+        serializer = ConclusaoOrdemServicoSerializer(
+            conclusao
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+    def patch(
+        self,
+        request,
+        pk
+    ):
+        conclusao = self._obter_conclusao(pk)
+
+        serializer = ConclusaoOrdemServicoSerializer(
+            conclusao,
+            data=request.data,
+            partial=True,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        serializer.save()
+
+        return Response(
+            serializer.data,
             status=status.HTTP_200_OK
         )
 
