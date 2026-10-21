@@ -13,5 +13,6 @@ urlpatterns = [
     path('ordens-servico/<int:pk>/pausar/', views.OrdemServicoPausarView.as_view(), name='ordens-servico-pausar'),
     path('ordens-servico/<int:pk>/continuar/', views.OrdemServicoContinuarView.as_view(), name='ordens-servico-continuar'),
     path('ordens-servico/<int:pk>/conclusao/', views.OrdemServicoConclusaoView.as_view(), name='ordens-servico-conclusao'),
+    path('ordens-servico/<int:pk>/concluir/', views.OrdemServicoConcluirView.as_view(), name='ordens-servico-concluir'),
     path('ordens-servico/<int:pk>/cancelar/', views.OrdemServicoCancelarView.as_view(), name='ordens-servico-cancelar'),
 ]

@@ -1062,6 +1062,95 @@ class ConclusaoOrdemServicoSerializer(
         return conclusao
 
 
+class ConcluirOrdemServicoSerializer(
+    ValidacaoUsuarioExecucaoMixin,
+    serializers.Serializer
+):
+    # Sem campos: a conclusão usa o texto já salvo na Conclusão, e o corpo
+    # da requisição é ignorado.
+
+    def validate(self, dados):
+        self._validar_conclusao(
+            self.instance
+        )
+
+        return dados
+
+    def _validar_conclusao(self, ordem_servico):
+        # Na pausa, é preciso retomar a execução antes de concluir.
+        if (ordem_servico.status == StatusOrdemServicoEnum.PAUSADA.value):
+            raise serializers.ValidationError(
+                "A ordem de serviço está pausada. "
+                "Retome a execução antes de concluir."
+            )
+
+        if (ordem_servico.status != StatusOrdemServicoEnum.EM_EXECUCAO.value):
+            raise serializers.ValidationError(
+                "Somente ordens de serviço com status Em "
+                "execução podem ser concluídas."
+            )
+
+        tecnico = self._obter_tecnico_responsavel(
+            ordem_servico
+        )
+
+        self._validar_usuario_execucao(
+            tecnico,
+            "concluir"
+        )
+
+        self._validar_tecnico_responsavel_elegivel(
+            tecnico
+        )
+
+        # O texto é relido do banco a cada validação.
+        descricao_solucao = (
+            ConclusaoOrdemServico.objects
+            .filter(ordem_servico_id=ordem_servico.pk)
+            .values_list("descricao_solucao", flat=True)
+            .first()
+        )
+
+        if not (descricao_solucao or "").strip():
+            raise serializers.ValidationError({
+                "descricao_solucao": (
+                    "Preencha a descrição da solução antes "
+                    "de concluir a ordem de serviço."
+                )
+            })
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        ordem_servico = (
+            OrdemServico.objects
+            .select_for_update()
+            .get(pk=instance.pk)
+        )
+
+        # Repete as validações com a OS bloqueada. O salvamento da Conclusão
+        # também bloqueia a OS antes de gravar, então o texto conferido aqui
+        # é o que fica na OS concluída.
+        self._validar_conclusao(
+            ordem_servico
+        )
+
+        ordem_servico.concluido_em = timezone.now()
+
+        # Quem concluiu e quando ficam no registro. O texto fica só na
+        # Conclusão, que não muda mais depois da conclusão.
+        registrar_transicao(
+            ordem_servico,
+            StatusOrdemServicoEnum.CONCLUIDA,
+            AcaoHistoricoOrdemServicoEnum.CONCLUSAO,
+            self.context["request"].user,
+            campos_alterados=[
+                "concluido_em",
+            ]
+        )
+
+        return ordem_servico
+
+
 class CancelarOrdemServicoSerializer(
     serializers.Serializer
 ):

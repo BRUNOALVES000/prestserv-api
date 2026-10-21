@@ -10,6 +10,7 @@ from config.permissoes import PermissaoPadraoGlobal
 from .models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 from .serializers import (
     CancelarOrdemServicoSerializer,
+    ConcluirOrdemServicoSerializer,
     ConclusaoOrdemServicoSerializer,
     ContinuarOrdemServicoSerializer,
     DefinirOrdemServicoSerializer,
@@ -491,6 +492,55 @@ class OrdemServicoConclusaoView(
 
         return Response(
             serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrdemServicoConcluirView(
+    APIView
+):
+    permission_classes = (
+        IsAuthenticated,
+    )
+
+    queryset = (
+        OrdemServico.objects
+        .all()
+    )
+
+    def post(
+        self,
+        request,
+        pk
+    ):
+        ordem_servico = get_object_or_404(
+            self.queryset,
+            pk=pk
+        )
+
+        serializer = ConcluirOrdemServicoSerializer(
+            ordem_servico,
+            data=request.data,
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        ordem_servico = serializer.save()
+
+        return Response(
+            {
+                "id": ordem_servico.id,
+                "status": ordem_servico.status,
+                "detail": (
+                    "Ordem de serviço concluída "
+                    "com sucesso."
+                ),
+            },
             status=status.HTTP_200_OK
         )
 
