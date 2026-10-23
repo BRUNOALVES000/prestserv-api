@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from ordens_servico.models import OrdemServico
+
 from .base import (
     CAMPOS_DETALHE,
     OrcamentoAPITestCase,
@@ -98,6 +100,9 @@ class FluxoCompletoTests(OrcamentoAPITestCase):
             "decisao_registrada_por_nome": "Decisão",
             "motivo_reprovacao": "",
             "descricao_motivo_reprovacao": "",
+            "ordem_servico": OrdemServico.objects.get(
+                orcamento_id=orcamento_id
+            ).id,
             "esta_vencido": False,
             "itens": [
                 self.item_fixo_esperado(orcamento_id, "3.00", "240.00"),
@@ -152,6 +157,7 @@ class FluxoCompletoTests(OrcamentoAPITestCase):
             "decisao_registrada_por_nome": "Decisão",
             "motivo_reprovacao": "OUTRO",
             "descricao_motivo_reprovacao": "Cliente adiou a obra",
+            "ordem_servico": None,
             "esta_vencido": False,
             "itens": [
                 self.item_fixo_esperado(orcamento_id, "2.00", "160.00"),

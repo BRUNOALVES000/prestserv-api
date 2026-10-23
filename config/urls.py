@@ -9,4 +9,5 @@ urlpatterns = [
     path('api/v1/', include('colaboradores.urls')),
     path('api/v1/', include('servicos.urls')),
     path('api/v1/', include('orcamentos.urls')),
+    path('api/v1/', include('ordens_servico.urls')),
 ]

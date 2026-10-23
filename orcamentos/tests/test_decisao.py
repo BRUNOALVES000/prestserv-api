@@ -1,7 +1,7 @@
-import unittest
 from datetime import timedelta
 
 from .base import (
+    MENSAGEM_CLIENTE_INATIVO,
     OrcamentoAPITestCase,
     instante_local,
     relogio_em,
@@ -140,15 +140,18 @@ class AprovarOrcamentoTests(DecisaoTestCase):
         self.assertTrue(aguardando["esta_vencido"])
         self.assertFalse(aprovado["esta_vencido"])
 
-    # Divergência: cliente inativo não deveria ter orçamento decidido,
-    # mas a decisão hoje não checa o cliente.
-    @unittest.expectedFailure
     def test_cliente_inativo_e_recusado(self):
+        # O cliente é conferido antes da permissão.
         self.desativar_cliente()
 
-        resposta = self.decidir()
+        for usuario in (self.usuario_decisao, self.usuario_sem_permissao):
+            with self.subTest(usuario=usuario.username):
+                resposta = self.decidir(usuario=usuario)
 
-        self.assertEqual(resposta.status_code, 400)
+                self.assertResposta(resposta, 400, {
+                    "cliente": [MENSAGEM_CLIENTE_INATIVO]
+                })
+
         self.assertNaoDecidiu()
 
 
@@ -258,13 +261,19 @@ class ReprovarOrcamentoTests(DecisaoTestCase):
         })
         self.assertNaoDecidiu()
 
-    # Divergência: cliente inativo não deveria ter orçamento decidido,
-    # mas a decisão hoje não checa o cliente.
-    @unittest.expectedFailure
     def test_cliente_inativo_e_recusado(self):
+        # O cliente é conferido antes da permissão.
         self.desativar_cliente()
 
-        resposta = self.decidir({"motivo_reprovacao": "PRECO"})
+        for usuario in (self.usuario_decisao, self.usuario_sem_permissao):
+            with self.subTest(usuario=usuario.username):
+                resposta = self.decidir(
+                    {"motivo_reprovacao": "PRECO"},
+                    usuario=usuario
+                )
 
-        self.assertEqual(resposta.status_code, 400)
+                self.assertResposta(resposta, 400, {
+                    "cliente": [MENSAGEM_CLIENTE_INATIVO]
+                })
+
         self.assertNaoDecidiu()

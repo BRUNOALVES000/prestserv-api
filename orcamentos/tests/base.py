@@ -89,6 +89,7 @@ CAMPOS_DETALHE = {
     "decisao_registrada_por_nome",
     "motivo_reprovacao",
     "descricao_motivo_reprovacao",
+    "ordem_servico",
     "esta_vencido",
     "itens",
 }

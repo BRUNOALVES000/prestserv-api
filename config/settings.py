@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'clientes',
     'colaboradores',
     'orcamentos',
+    'ordens_servico',
     'servicos',
 ]
 
