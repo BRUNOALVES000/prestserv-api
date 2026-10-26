@@ -269,6 +269,14 @@ class Orcamento(models.Model):
                 "reativar_orcamento",
                 "Pode reativar orçamento vencido"
             ),
+            (
+                "ver_todos_orcamentos",
+                "Pode ver todos os orçamentos"
+            ),
+            (
+                "ver_valores_orcamento",
+                "Pode ver os valores do orçamento"
+            ),
         ]
 
     def __str__(self):
