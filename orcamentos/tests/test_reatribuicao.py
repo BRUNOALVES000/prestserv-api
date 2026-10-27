@@ -1,4 +1,3 @@
-import unittest
 from datetime import datetime, time, timedelta
 
 from ..models import ReatribuicaoAvaliadorOrcamento
@@ -304,9 +303,6 @@ class ListarReatribuicoesTests(OrcamentoAPITestCase):
 
         self.assertResposta(resposta, 200, [])
 
-    # Divergência: as rotas de consulta exigem view_orcamento, mas esta
-    # só exige autenticação.
-    @unittest.expectedFailure
     def test_sem_view_orcamento_e_recusado(self):
         orcamento_id = self.criar_em_avaliacao_tecnica()
 

@@ -215,8 +215,11 @@ class OrcamentoReatribuicoesAvaliadorView(
     VisibilidadeOrcamentoMixin,
     APIView
 ):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento.
     permission_classes = (
         IsAuthenticated,
+        PermissaoPadraoGlobal,
     )
 
     queryset = (
