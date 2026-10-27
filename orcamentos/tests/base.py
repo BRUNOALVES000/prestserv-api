@@ -11,6 +11,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from clientes.models import Cliente, EnderecoCliente
 from colaboradores.models import Colaborador
+from colaboradores.perfis import sincronizar_grupo_perfil
 from servicos.models import Servico
 
 from ..models import ItemOrcamento, Orcamento
@@ -306,6 +307,24 @@ def criar_avaliador(
         acesso_sistema=acesso_sistema,
         ativo=ativo,
     )
+
+
+def criar_colaborador_do_grupo(nome, cargo):
+    """
+    Colaborador com acesso ao sistema, com as permissões vindas só do grupo
+    de perfil do cargo (GESTOR, ATENDENTE ou TECNICO), sem permissões
+    avulsas, como os perfis reais.
+    """
+    usuario = criar_usuario(
+        f"grupo{next(_sequencia)}@prestserv.test",
+        first_name=nome,
+        ver_todos=False,
+    )
+
+    colaborador = criar_colaborador(nome, cargo, usuario=usuario)
+    sincronizar_grupo_perfil(colaborador)
+
+    return colaborador
 
 
 def criar_cliente(

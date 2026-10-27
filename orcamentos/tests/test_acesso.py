@@ -30,6 +30,7 @@ ROTAS_COM_PERMISSAO_DE_MODEL = [
     ("get", "orcamentos-detalhar-atualizar-rascunho", True),
     ("patch", "orcamentos-detalhar-atualizar-rascunho", True),
     ("get", "orcamentos-avaliacao-tecnica", True),
+    ("get", "orcamentos-reatribuicoes-avaliador", True),
     ("get", "orcamentos-pdf", True),
 ]
 
