@@ -37,9 +37,12 @@ class LoginTests(APITestCase):
     def criar_usuario_com_senha(self, nome="Colaborador"):
         numero = next(_sequencia)
 
+        # Sem as permissões de ver todos das fixtures: o login devolve só as
+        # que o teste der.
         usuario = criar_usuario(
             f"login{numero}@prestserv.test",
-            f"{nome} {numero}"
+            f"{nome} {numero}",
+            ver_todos=False
         )
         usuario.set_password(SENHA)
         usuario.save()

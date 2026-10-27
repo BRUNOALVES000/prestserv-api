@@ -5,6 +5,7 @@ from django.contrib.auth.models import Permission
 
 from orcamentos.models import Orcamento
 from orcamentos.tests.base import (
+    CARGOS_QUE_VEEM_TODOS,
     OrcamentoAPITestCase,
     criar_colaborador,
     criar_usuario,
@@ -60,13 +61,20 @@ def criar_usuario_ordem_servico(
     username,
     first_name="",
     permissoes=(),
+    ver_todos=True,
     **extra
 ):
-    usuario = criar_usuario(username, first_name, **extra)
+    usuario = criar_usuario(
+        username,
+        first_name,
+        ver_todos=ver_todos,
+        **extra
+    )
 
+    # O add(), e não o set(), mantém as permissões de ver todos.
     if permissoes:
-        usuario.user_permissions.set(
-            permissoes_ordem_servico(*permissoes)
+        usuario.user_permissions.add(
+            *permissoes_ordem_servico(*permissoes)
         )
 
     return usuario
@@ -88,6 +96,7 @@ def criar_tecnico(
             if com_permissao
             else ()
         ),
+        ver_todos=cargo in CARGOS_QUE_VEEM_TODOS,
         is_active=usuario_ativo,
     )
 
@@ -107,11 +116,10 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
     def setUpTestData(cls):
         super().setUpTestData()
 
-        cls.usuario_consulta_ordem_servico = criar_usuario(
-            "consulta.os@prestserv.test", "Consulta OS"
-        )
-        cls.usuario_consulta_ordem_servico.user_permissions.set(
-            permissoes_ordem_servico("view_ordemservico")
+        cls.usuario_consulta_ordem_servico = criar_usuario_ordem_servico(
+            "consulta.os@prestserv.test",
+            "Consulta OS",
+            ["view_ordemservico"]
         )
 
         # Cada usuário tem só a permissão própria da sua ação: as ações

@@ -19,7 +19,8 @@ class PerfisNosFluxosTests(OrdemServicoTestCase):
         # de permissões fica no próprio objeto do usuário.
         cls.usuario_gestor = criar_usuario(
             "gestor.perfil@prestserv.test",
-            "Gestor do Perfil"
+            "Gestor do Perfil",
+            ver_todos=False
         )
         Group.objects.get(name="Gestor").user_set.add(cls.usuario_gestor)
         cls.gestor = criar_colaborador(
@@ -30,7 +31,8 @@ class PerfisNosFluxosTests(OrdemServicoTestCase):
 
         cls.usuario_atendente = criar_usuario(
             "atendente.perfil@prestserv.test",
-            "Atendente do Perfil"
+            "Atendente do Perfil",
+            ver_todos=False
         )
         Group.objects.get(name="Atendente").user_set.add(
             cls.usuario_atendente

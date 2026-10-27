@@ -209,7 +209,35 @@ def permissoes_orcamento(*codenames):
     return permissoes
 
 
-def criar_usuario(username, first_name="", permissoes=(), **extra):
+# Permissões dos perfis que veem todos os orçamentos e todas as ordens de
+# serviço, com os valores: o gestor e o atendente.
+PERMISSOES_VER_TODOS = (
+    ("orcamentos", "ver_todos_orcamentos"),
+    ("orcamentos", "ver_valores_orcamento"),
+    ("ordens_servico", "ver_todas_ordens_servico"),
+)
+
+# Cargos cujo grupo de perfil tem essas permissões. O técnico não as tem.
+CARGOS_QUE_VEEM_TODOS = frozenset({"GESTOR", "ATENDENTE"})
+
+
+def permissoes_ver_todos():
+    return [
+        Permission.objects.get(
+            content_type__app_label=app_label,
+            codename=codename,
+        )
+        for app_label, codename in PERMISSOES_VER_TODOS
+    ]
+
+
+def criar_usuario(
+    username,
+    first_name="",
+    permissoes=(),
+    ver_todos=True,
+    **extra
+):
     usuario = Usuario.objects.create_user(
         username=username,
         email=username,
@@ -222,6 +250,12 @@ def criar_usuario(username, first_name="", permissoes=(), **extra):
         usuario.user_permissions.set(
             permissoes_orcamento(*permissoes)
         )
+
+    # Por padrão, o usuário vê tudo, como o gestor e o atendente. Os
+    # técnicos e os usuários que recebem as permissões só pelo grupo de
+    # perfil são criados com ver_todos=False.
+    if ver_todos:
+        usuario.user_permissions.add(*permissoes_ver_todos())
 
     return usuario
 
@@ -261,6 +295,7 @@ def criar_avaliador(
             if com_permissao
             else ()
         ),
+        ver_todos=cargo in CARGOS_QUE_VEEM_TODOS,
         is_active=usuario_ativo,
     )
 
@@ -305,8 +340,12 @@ class OrcamentoAPITestCase(APITestCase):
     """
     Fixtures e atalhos compartilhados.
 
-    Não há perfis no código: cada usuário tem só a permissão própria
-    da sua ação, mais a permissão de model que a rota pede.
+    Cada usuário tem só a permissão própria da sua ação, mais a permissão
+    de model que a rota pede. Os que fazem o papel do gestor ou do atendente
+    também veem todos os orçamentos e todas as ordens de serviço, com os
+    valores, como esses perfis. Os de cargo TECNICO, como o Carlos e os
+    técnicos das ordens de serviço, veem só o que é deles. Os perfis reais,
+    com as permissões dos grupos, são testados à parte.
     """
 
     @classmethod
@@ -350,15 +389,21 @@ class OrcamentoAPITestCase(APITestCase):
             password=None,
         )
 
+        # O Carlos e a Ana leem o orçamento, como os grupos Técnico e Gestor.
         cls.usuario_avaliador = criar_usuario(
-            "carlos@prestserv.test", "Carlos", ["avaliar_orcamento"]
+            "carlos@prestserv.test",
+            "Carlos",
+            ["avaliar_orcamento", "view_orcamento"],
+            ver_todos=False,
         )
         cls.colaborador_tecnico = criar_colaborador(
             "Carlos Técnico", "TECNICO", usuario=cls.usuario_avaliador
         )
 
         cls.usuario_avaliador_gestor = criar_usuario(
-            "ana@prestserv.test", "Ana", ["avaliar_orcamento"]
+            "ana@prestserv.test",
+            "Ana",
+            ["avaliar_orcamento", "view_orcamento"]
         )
         cls.colaborador_gestor = criar_colaborador(
             "Ana Gestora", "GESTOR", usuario=cls.usuario_avaliador_gestor

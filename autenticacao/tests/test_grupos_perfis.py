@@ -230,18 +230,24 @@ class MigracaoGruposPerfisTests(TestCase):
                 )
 
     def test_banco_com_dados(self):
+        # As permissões avulsas são só as que o teste dá, sem as de ver todos
+        # das fixtures.
         gestor = criar_colaborador(
             "Gestor Ativo",
             "GESTOR",
             usuario=criar_usuario(
                 "gestor@prestserv.test",
-                permissoes=("view_orcamento",)
+                permissoes=("view_orcamento",),
+                ver_todos=False
             )
         )
         atendente_inativa = criar_colaborador(
             "Atendente Inativa",
             "ATENDENTE",
-            usuario=criar_usuario("atendente@prestserv.test"),
+            usuario=criar_usuario(
+                "atendente@prestserv.test",
+                ver_todos=False
+            ),
             ativo=False
         )
         tecnico = criar_colaborador(
@@ -249,7 +255,8 @@ class MigracaoGruposPerfisTests(TestCase):
             "TECNICO",
             usuario=criar_usuario(
                 "tecnico@prestserv.test",
-                permissoes=("avaliar_orcamento",)
+                permissoes=("avaliar_orcamento",),
+                ver_todos=False
             )
         )
         # Acesso retirado: o usuário fica inativo e o vínculo continua.
@@ -258,6 +265,7 @@ class MigracaoGruposPerfisTests(TestCase):
             "Eletricista",
             usuario=criar_usuario(
                 "sem.acesso@prestserv.test",
+                ver_todos=False,
                 is_active=False
             ),
             acesso_sistema=False
@@ -266,7 +274,10 @@ class MigracaoGruposPerfisTests(TestCase):
         cargo_antigo = criar_colaborador(
             "Cargo Antigo",
             "Técnico",
-            usuario=criar_usuario("cargo.antigo@prestserv.test")
+            usuario=criar_usuario(
+                "cargo.antigo@prestserv.test",
+                ver_todos=False
+            )
         )
         superusuario = Usuario.objects.create_superuser(
             username="super@prestserv.test",

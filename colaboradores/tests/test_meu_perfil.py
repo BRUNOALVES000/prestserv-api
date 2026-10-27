@@ -58,9 +58,11 @@ class MeuPerfilTests(APITestCase):
     def criar_colaborador_do_grupo(self, cargo, grupo):
         numero = next(_sequencia)
 
+        # Só com as permissões do grupo, sem as de ver todos das fixtures.
         usuario = criar_usuario(
             f"perfil{numero}@prestserv.test",
-            f"Colaborador {numero}"
+            f"Colaborador {numero}",
+            ver_todos=False
         )
         Group.objects.get(name=grupo).user_set.add(usuario)
 
@@ -179,7 +181,10 @@ class MeuPerfilTests(APITestCase):
         )
 
     def test_usuario_sem_colaborador_e_sem_permissoes(self):
-        usuario = criar_usuario("sem.colaborador.perfil@prestserv.test")
+        usuario = criar_usuario(
+            "sem.colaborador.perfil@prestserv.test",
+            ver_todos=False
+        )
 
         self.assertEqual(
             self.meu_perfil(usuario),
