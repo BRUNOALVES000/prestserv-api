@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from rest_framework import exceptions, serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
-from autenticacao.acesso import obter_motivo_bloqueio, recusar_token_bloqueado
+from autenticacao.acesso import montar_dados_usuario, obter_motivo_bloqueio, recusar_token_bloqueado
 
 User = get_user_model()
 
@@ -40,24 +40,7 @@ class GerarTokenSerializer(TokenObtainPairSerializer):
                     code="alterar_senha_pendente"
                 )
 
-        dados["usuario"] = {
-            "id": usuario.id,
-            "nome": (
-                usuario.first_name
-                or usuario.username
-            ),
-            "email": usuario.email,
-            "colaborador_id": (
-                colaborador.id
-                if colaborador
-                else None
-            ),
-            "colaborador_cargo": (
-                colaborador.cargo
-                if colaborador
-                else None
-            ),
-        }
+        dados["usuario"] = montar_dados_usuario(usuario)
 
         return dados
 

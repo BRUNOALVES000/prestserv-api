@@ -40,3 +40,37 @@ def recusar_token_bloqueado(usuario):
             motivo.value,
             code=motivo.name.lower()
         )
+
+
+def montar_dados_usuario(usuario):
+    """
+    Monta os dados do usuário devolvidos no login, com a lista ordenada das
+    permissões dele, diretas e de grupo. O superusuário recebe todas as
+    permissões cadastradas. O cargo serve só para exibição: o que o usuário
+    pode fazer vem da lista.
+    """
+    colaborador = (
+        usuario.colaborador
+        if hasattr(usuario, "colaborador")
+        else None
+    )
+
+    return {
+        "id": usuario.id,
+        "nome": (
+            usuario.first_name
+            or usuario.username
+        ),
+        "email": usuario.email,
+        "colaborador_id": (
+            colaborador.id
+            if colaborador
+            else None
+        ),
+        "colaborador_cargo": (
+            colaborador.cargo
+            if colaborador
+            else None
+        ),
+        "permissoes": sorted(usuario.get_all_permissions()),
+    }
