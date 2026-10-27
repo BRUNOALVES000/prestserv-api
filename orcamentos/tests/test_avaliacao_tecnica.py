@@ -193,6 +193,8 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
     def test_status_errado_e_recusado(self):
         orcamento_id = self.criar_em_definicao_tecnica()
 
+        # Pela Ana, que vê todos os orçamentos. O Carlos não vê um orçamento
+        # fora da avaliação técnica e receberia 404.
         resposta = self.concluir(
             {
                 "itens": [
@@ -205,6 +207,7 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
                     },
                 ]
             },
+            usuario=self.usuario_avaliador_gestor,
             orcamento_id=orcamento_id
         )
 
