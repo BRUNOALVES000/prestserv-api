@@ -23,13 +23,16 @@ from .serializers import (
     TecnicoElegivelLeituraSerializer,
     obter_mensagem_inelegibilidade_tecnico,
 )
+from .visibilidade import VisibilidadeOrdemServicoMixin
 
 
 class OrdemServicoListarView(
+    VisibilidadeOrdemServicoMixin,
     generics.ListAPIView
 ):
-    # Sem filtro: a lista vem na ordem padrão da OS, com as em aberto
-    # antes das encerradas, e o front filtra por status.
+    # Sem filtro por status: a lista vem na ordem padrão da OS, com as em
+    # aberto antes das encerradas, e o front filtra por status. Ela traz só
+    # as ordens de serviço que o usuário pode ver.
     permission_classes = (
         IsAuthenticated,
         PermissaoPadraoGlobal,
@@ -48,6 +51,7 @@ class OrdemServicoListarView(
 
 
 class OrdemServicoDetalharView(
+    VisibilidadeOrdemServicoMixin,
     generics.RetrieveAPIView
 ):
     permission_classes = (
@@ -72,6 +76,7 @@ class OrdemServicoDetalharView(
 
 
 class OrdemServicoHistoricoView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     # O queryset de OrdemServico faz o PermissaoPadraoGlobal exigir
@@ -92,7 +97,7 @@ class OrdemServicoHistoricoView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -162,6 +167,7 @@ class OrdemServicoTecnicosElegiveisView(
 
 
 class OrdemServicoDefinirView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -179,7 +185,7 @@ class OrdemServicoDefinirView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -211,6 +217,7 @@ class OrdemServicoDefinirView(
 
 
 class OrdemServicoRedefinirView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -228,7 +235,7 @@ class OrdemServicoRedefinirView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -260,6 +267,7 @@ class OrdemServicoRedefinirView(
 
 
 class OrdemServicoIniciarView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -277,7 +285,7 @@ class OrdemServicoIniciarView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -309,6 +317,7 @@ class OrdemServicoIniciarView(
 
 
 class OrdemServicoPausarView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -326,7 +335,7 @@ class OrdemServicoPausarView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -358,6 +367,7 @@ class OrdemServicoPausarView(
 
 
 class OrdemServicoContinuarView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -375,7 +385,7 @@ class OrdemServicoContinuarView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -407,6 +417,7 @@ class OrdemServicoContinuarView(
 
 
 class OrdemServicoConclusaoView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     # Leitura e edição da Conclusão, sem PUT e sem DELETE.
@@ -437,7 +448,7 @@ class OrdemServicoConclusaoView(
 
     def _obter_conclusao(self, pk):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -497,6 +508,7 @@ class OrdemServicoConclusaoView(
 
 
 class OrdemServicoConcluirView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -514,7 +526,7 @@ class OrdemServicoConcluirView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -546,6 +558,7 @@ class OrdemServicoConcluirView(
 
 
 class OrdemServicoCancelarView(
+    VisibilidadeOrdemServicoMixin,
     APIView
 ):
     permission_classes = (
@@ -563,7 +576,7 @@ class OrdemServicoCancelarView(
         pk
     ):
         ordem_servico = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 

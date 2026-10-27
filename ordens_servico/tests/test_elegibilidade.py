@@ -6,6 +6,7 @@ from orcamentos.tests.base import Usuario, criar_colaborador, hoje
 from ..models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
 from .base import (
     MENSAGEM_SEM_PERMISSAO_EXECUCAO,
+    ORDEM_SERVICO_NAO_ENCONTRADA,
     OrdemServicoTestCase,
     criar_tecnico,
 )
@@ -329,12 +330,14 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
                     )
                     self.assertNaoMudou(ordem_servico.id, antes)
 
-    def test_requisitos_barrados_antes_pelo_403(self):
-        # Sem usuário vinculado, ninguém é o técnico responsável; com o
-        # usuário inativo ou sem a permissão de execução, quem faz a
-        # requisição não tem a permissão. Nos três casos, o 403 vem antes
-        # da elegibilidade. Fora dos testes, o usuário inativo nem chega
-        # aqui: o login recusa a requisição.
+    def test_requisitos_barrados_antes_da_elegibilidade(self):
+        # Sem usuário vinculado, ninguém é o técnico responsável: quem vê a
+        # OS e pode executar recebe 403, e o antigo usuário do técnico, que
+        # deixa de ver a OS, recebe 404. Com o usuário inativo ou sem a
+        # permissão de execução, quem faz a requisição não tem a permissão
+        # (403). Nos três casos, a recusa vem antes da elegibilidade. Fora
+        # dos testes, o usuário inativo nem chega aqui: o login recusa a
+        # requisição.
         for acao, status, executar, mensagem in self.acoes():
             with self.subTest(acao, perda="sem usuário vinculado"):
                 tecnico = criar_tecnico(f"Sem Usuário {acao}")
@@ -344,9 +347,17 @@ class ElegibilidadeExecucaoTests(OrdemServicoTestCase):
                 antes = self.estado(ordem_servico.id)
 
                 self.assertResposta(
-                    executar(ordem_servico.id, usuario=usuario_antigo),
+                    executar(
+                        ordem_servico.id,
+                        usuario=self.gestor_executor.usuario
+                    ),
                     403,
                     {"detail": mensagem}
+                )
+                self.assertResposta(
+                    executar(ordem_servico.id, usuario=usuario_antigo),
+                    404,
+                    ORDEM_SERVICO_NAO_ENCONTRADA
                 )
                 self.assertNaoMudou(ordem_servico.id, antes)
 

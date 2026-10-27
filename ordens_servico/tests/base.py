@@ -35,6 +35,11 @@ MENSAGEM_SEM_PERMISSAO_PAUSA = (
     "O usuário não possui permissão para pausar ordens de serviço."
 )
 
+# A resposta de quem não vê a OS, a mesma do id inexistente.
+ORDEM_SERVICO_NAO_ENCONTRADA = {
+    "detail": "No OrdemServico matches the given query."
+}
+
 # Texto que os atalhos gravam na Conclusão quando o teste não passa outro.
 DESCRICAO_SOLUCAO = (
     "Troca do disjuntor e reaperto das conexões do quadro."

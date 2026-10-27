@@ -8,6 +8,7 @@ from ..models import HistoricoOrdemServico, OrdemServico
 from .base import (
     MENSAGEM_SEM_PERMISSAO_EXECUCAO,
     MENSAGEM_SEM_PERMISSAO_PAUSA,
+    ORDEM_SERVICO_NAO_ENCONTRADA,
     OrdemServicoTestCase,
     permissoes_ordem_servico,
 )
@@ -340,15 +341,30 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
                 self.usuario_sem_permissao,
             ):
                 with self.subTest(status=status, usuario=usuario.username):
-                    self.assertResposta(
-                        self.pausar(
-                            ordem_servico.id,
-                            {"motivo_pausa": "OUTRO"},
-                            usuario=usuario
-                        ),
-                        400,
-                        {"non_field_errors": [MENSAGEM_STATUS]}
+                    resposta = self.pausar(
+                        ordem_servico.id,
+                        {"motivo_pausa": "OUTRO"},
+                        usuario=usuario
                     )
+
+                    # Sem técnico, em definição ou cancelada antes da
+                    # definição, a OS fica fora do que o técnico vê.
+                    if (
+                        usuario == self.tecnico.usuario
+                        and ordem_servico.tecnico_responsavel_id is None
+                    ):
+                        self.assertResposta(
+                            resposta,
+                            404,
+                            ORDEM_SERVICO_NAO_ENCONTRADA
+                        )
+                    else:
+                        self.assertResposta(
+                            resposta,
+                            400,
+                            {"non_field_errors": [MENSAGEM_STATUS]}
+                        )
+
                     self.assertNaoMudou(ordem_servico.id, antes)
 
     def test_sem_permissao_e_recusado_com_403(self):
@@ -478,10 +494,11 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
         self.assertResposta(self.continuar(ordem_servico.id), 200)
         antes = self.estado(ordem_servico.id)
 
+        # O técnico anterior deixa de ver a OS.
         self.assertResposta(
             self.pausar(ordem_servico.id, usuario=self.tecnico.usuario),
-            403,
-            {"detail": MENSAGEM_NAO_RESPONSAVEL}
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
         )
         self.assertNaoMudou(ordem_servico.id, antes)
 
@@ -492,16 +509,25 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
     ):
         # Pela API, a OS em execução sempre tem técnico. Sem ele, ninguém é
         # o técnico responsável, e só a pausa pelo gestor não responsável é
-        # aceita.
+        # aceita. Quem vê a OS e só pode executar recebe 403, e não 500; o
+        # técnico, que não a vê, recebe 404.
         ordem_servico = self.nova_ordem_servico(
             status="EM_EXECUCAO",
             data_prevista=hoje()
         )
 
         self.assertResposta(
-            self.pausar(ordem_servico.id, usuario=self.tecnico.usuario),
+            self.pausar(
+                ordem_servico.id,
+                usuario=self.gestor_executor.usuario
+            ),
             403,
             {"detail": MENSAGEM_NAO_RESPONSAVEL}
+        )
+        self.assertResposta(
+            self.pausar(ordem_servico.id, usuario=self.tecnico.usuario),
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
         )
         self.assertResposta(
             self.pausa_gestor_nao_responsavel(ordem_servico.id, {
