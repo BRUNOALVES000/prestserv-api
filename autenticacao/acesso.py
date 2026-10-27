@@ -44,10 +44,10 @@ def recusar_token_bloqueado(usuario):
 
 def montar_dados_usuario(usuario):
     """
-    Monta os dados do usuário devolvidos no login, com a lista ordenada das
-    permissões dele, diretas e de grupo. O superusuário recebe todas as
-    permissões cadastradas. O cargo serve só para exibição: o que o usuário
-    pode fazer vem da lista.
+    Monta os dados do usuário devolvidos no login e no meu perfil, com a
+    lista ordenada das permissões dele, diretas e de grupo. O superusuário
+    recebe todas as permissões cadastradas. O cargo serve só para exibição:
+    o que o usuário pode fazer vem da lista.
     """
     colaborador = (
         usuario.colaborador

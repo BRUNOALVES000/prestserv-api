@@ -3,6 +3,7 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from autenticacao.acesso import montar_dados_usuario
 from config.permissoes import PermissaoPadraoGlobal
 from colaboradores.models import Colaborador
 from colaboradores.emails import enviar_credenciais_colaborador
@@ -67,3 +68,22 @@ class ColaboradorReenviarCredenciaisView(APIView):
             {"detail": "Credenciais redefinidas e reenviadas com sucesso."},
             status=status.HTTP_200_OK
         )
+
+
+class ColaboradorMeuPerfilView(APIView):
+    # Os dados do próprio usuário logado, somente leitura: basta estar
+    # autenticado, e o usuário sem colaborador recebe o colaborador nulo.
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        usuario = request.user
+
+        dados = montar_dados_usuario(usuario)
+
+        dados["colaborador"] = (
+            ColaboradorSerializer(usuario.colaborador).data
+            if hasattr(usuario, "colaborador")
+            else None
+        )
+
+        return Response(dados, status=status.HTTP_200_OK)
