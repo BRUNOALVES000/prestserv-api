@@ -2,8 +2,10 @@ from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework import exceptions, serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
+from autenticacao.acesso import obter_motivo_bloqueio, recusar_token_bloqueado
 
 User = get_user_model()
 
@@ -20,10 +22,12 @@ class GerarTokenSerializer(TokenObtainPairSerializer):
         )
 
         if colaborador:
-            if not colaborador.ativo:
+            motivo_bloqueio = obter_motivo_bloqueio(usuario)
+
+            if motivo_bloqueio is not None:
                 raise serializers.ValidationError(
-                    {"detail": "Este usuário foi desativado no sistema."},
-                    code="usuario_inativo"
+                    {"detail": motivo_bloqueio.value},
+                    code=motivo_bloqueio.name.lower()
                 )
 
             if colaborador.alterar_senha_pendente:
@@ -56,6 +60,34 @@ class GerarTokenSerializer(TokenObtainPairSerializer):
         }
 
         return dados
+
+
+class RenovarTokenSerializer(TokenRefreshSerializer):
+    """
+    Renova o token de acesso como o serializer do SimpleJWT e recusa também
+    o refresh do usuário cujo colaborador está inativo ou sem acesso ao
+    sistema. O usuário apagado recebe a mesma resposta do usuário
+    desativado, em vez de um erro 500.
+    """
+
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+
+        usuario = User.objects.filter(**{
+            api_settings.USER_ID_FIELD: refresh.payload.get(
+                api_settings.USER_ID_CLAIM
+            )
+        }).first()
+
+        if not api_settings.USER_AUTHENTICATION_RULE(usuario):
+            raise exceptions.AuthenticationFailed(
+                self.error_messages["no_active_account"],
+                "no_active_account"
+            )
+
+        recusar_token_bloqueado(usuario)
+
+        return super().validate(attrs)
 
 
 class RedefinirSenhaPendenteSerializer(serializers.Serializer):
