@@ -10,6 +10,7 @@ from .base import (
 ROTAS = [
     ("get", "orcamentos-listar-criar", False),
     ("post", "orcamentos-listar-criar", False),
+    ("get", "orcamentos-avaliadores-elegiveis", False),
     ("get", "orcamentos-detalhar-atualizar-rascunho", True),
     ("patch", "orcamentos-detalhar-atualizar-rascunho", True),
     ("post", "orcamentos-concluir-definicao-tecnica", True),
@@ -27,6 +28,7 @@ ROTAS = [
 ROTAS_COM_PERMISSAO_DE_MODEL = [
     ("get", "orcamentos-listar-criar", False),
     ("post", "orcamentos-listar-criar", False),
+    ("get", "orcamentos-avaliadores-elegiveis", False),
     ("get", "orcamentos-detalhar-atualizar-rascunho", True),
     ("patch", "orcamentos-detalhar-atualizar-rascunho", True),
     ("get", "orcamentos-avaliacao-tecnica", True),
