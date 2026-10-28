@@ -70,25 +70,36 @@ class ValidacaoClienteAtivoOrcamentoMixin:
             })
 
 
+def obter_mensagem_inelegibilidade_avaliador(colaborador):
+    """
+    Confere se o colaborador pode ser o avaliador responsável de um
+    orçamento e devolve a mensagem do primeiro requisito que ele não
+    cumpre, ou None se ele for elegível.
+    """
+    return obter_mensagem_inelegibilidade(
+        colaborador,
+        papel="avaliador",
+        permissao="orcamentos.avaliar_orcamento",
+        mensagem_cargo=(
+            "A avaliação técnica deve ser "
+            "atribuída a um Técnico ou Gestor."
+        ),
+        mensagem_permissao=(
+            "O avaliador não possui permissão "
+            "para realizar avaliações "
+            "de orçamento."
+        )
+    )
+
+
 class ValidacaoAvaliadorMixin:
     def _validar_elegibilidade_avaliador(
         self,
         avaliador,
         campo_erro=None
     ):
-        mensagem = obter_mensagem_inelegibilidade(
-            avaliador,
-            papel="avaliador",
-            permissao="orcamentos.avaliar_orcamento",
-            mensagem_cargo=(
-                "A avaliação técnica deve ser "
-                "atribuída a um Técnico ou Gestor."
-            ),
-            mensagem_permissao=(
-                "O avaliador não possui permissão "
-                "para realizar avaliações "
-                "de orçamento."
-            )
+        mensagem = obter_mensagem_inelegibilidade_avaliador(
+            avaliador
         )
 
         if mensagem:
