@@ -372,7 +372,7 @@ class HistoricoRecusasTests(HistoricoTestCase):
             "orcamentos-concluir-definicao-tecnica",
             self.usuario_sem_permissao,
             self.dados_definicao(orcamento_id),
-            400
+            403
         )
 
     def test_avaliacao_por_quem_nao_e_o_avaliador(self):
@@ -404,7 +404,7 @@ class HistoricoRecusasTests(HistoricoTestCase):
             "orcamentos-concluir-precificacao",
             self.usuario_sem_permissao,
             self.dados_precificacao(orcamento_id),
-            400
+            403
         )
 
     def test_envio_e_decisao_de_orcamento_vencido(self):

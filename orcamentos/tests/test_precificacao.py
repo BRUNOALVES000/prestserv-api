@@ -159,16 +159,14 @@ class ConcluirPrecificacaoTests(OrcamentoAPITestCase):
             Decimal("160.00")
         )
 
-    def test_sem_permissao_e_recusado_com_400(self):
+    def test_sem_permissao_e_recusado_com_403(self):
         resposta = self.precificar(
             self.dados(),
             usuario=self.usuario_sem_permissao
         )
 
-        self.assertResposta(resposta, 400, {
-            "non_field_errors": [
-                "O usuário não possui permissão para precificar orçamentos."
-            ]
+        self.assertResposta(resposta, 403, {
+            "detail": "O usuário não possui permissão para precificar orçamentos."
         })
         self.assertNaoAvancou()
 

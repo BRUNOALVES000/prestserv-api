@@ -105,17 +105,17 @@ class ReatribuirAvaliadorTests(OrcamentoAPITestCase):
         self.assertEqual(registro.data_anterior, self.data_atual)
         self.assertEqual(registro.data_nova, self.data_atual)
 
-    def test_sem_permissao_e_recusado_com_400(self):
+    def test_sem_permissao_e_recusado_com_403(self):
         resposta = self.reatribuir(
             self.dados(),
             usuario=self.usuario_sem_permissao
         )
 
-        self.assertResposta(resposta, 400, {
-            "non_field_errors": [
+        self.assertResposta(resposta, 403, {
+            "detail": (
                 "O usuário não possui permissão para reatribuir "
                 "avaliações de orçamento."
-            ]
+            )
         })
         self.assertNaoReatribuiu()
 

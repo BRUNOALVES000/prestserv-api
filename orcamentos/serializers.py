@@ -1924,7 +1924,7 @@ class ConcluirDefinicaoTecnicaSerializer(
         if not request.user.has_perm(
             "orcamentos.definir_tecnica_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para realizar a definição técnica "
                 "do orçamento."
@@ -2512,7 +2512,7 @@ class ReatribuirAvaliadorSerializer(
         if not request.user.has_perm(
             "orcamentos.reatribuir_avaliador_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para reatribuir avaliações de orçamento."
             )
@@ -2988,7 +2988,7 @@ class ConcluirPrecificacaoSerializer(
         if not request.user.has_perm(
             "orcamentos.precificar_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para precificar orçamentos."
             )

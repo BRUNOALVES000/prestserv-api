@@ -119,17 +119,17 @@ class ConcluirDefinicaoTecnicaTests(OrcamentoAPITestCase):
         )
         self.assertEqual(orcamento.data_avaliacao, hoje())
 
-    def test_sem_permissao_e_recusado_com_400(self):
+    def test_sem_permissao_e_recusado_com_403(self):
         resposta = self.concluir(
             self.dados_definicao(self.orcamento_id),
             usuario=self.usuario_sem_permissao
         )
 
-        self.assertResposta(resposta, 400, {
-            "non_field_errors": [
+        self.assertResposta(resposta, 403, {
+            "detail": (
                 "O usuário não possui permissão para realizar "
                 "a definição técnica do orçamento."
-            ]
+            )
         })
         self.assertNaoAvancou()
 
