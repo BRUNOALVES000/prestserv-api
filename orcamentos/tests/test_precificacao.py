@@ -12,6 +12,11 @@ from .base import (
 )
 
 
+MENSAGEM_SEM_PERMISSAO = (
+    "O usuário não possui permissão para precificar orçamentos."
+)
+
+
 class ConcluirPrecificacaoTests(OrcamentoAPITestCase):
     def setUp(self):
         self.orcamento_id = self.criar_em_precificacao()
@@ -169,6 +174,122 @@ class ConcluirPrecificacaoTests(OrcamentoAPITestCase):
             "detail": "O usuário não possui permissão para precificar orçamentos."
         })
         self.assertNaoAvancou()
+
+    def test_status_errado_vem_antes_da_permissao(self):
+        orcamento_id = self.criar_em_avaliacao_tecnica()
+        dados = self.dados_precificacao(orcamento_id)
+
+        for usuario in (self.usuario_precificacao, self.usuario_sem_permissao):
+            with self.subTest(usuario.username):
+                resposta = self.precificar(
+                    dados,
+                    usuario=usuario,
+                    orcamento_id=orcamento_id
+                )
+
+                self.assertResposta(resposta, 400, {
+                    "non_field_errors": [
+                        "O orçamento não está na etapa de precificação."
+                    ]
+                })
+                self.assertEqual(
+                    self.recarregar(orcamento_id).status,
+                    "AVALIACAO_TECNICA"
+                )
+
+    def test_cliente_inativo_vem_antes_da_permissao(self):
+        self.desativar_cliente()
+
+        resposta = self.precificar(
+            self.dados(),
+            usuario=self.usuario_sem_permissao
+        )
+
+        self.assertResposta(resposta, 400, {
+            "cliente": [MENSAGEM_CLIENTE_INATIVO]
+        })
+        self.assertNaoAvancou()
+
+    def test_permissao_vem_antes_das_regras_do_corpo(self):
+        # A composição dos itens é conferida depois da permissão.
+        item_de_outro_orcamento = self.item_id(
+            self.criar_a_enviar(),
+            self.servico_fixo
+        )
+
+        casos = [
+            (
+                "item por avaliação faltando",
+                {
+                    "itens_avaliacao": [],
+                    "itens_fixos": [
+                        {"id": self.item_fixo_id, "quantidade": "3"}
+                    ],
+                },
+            ),
+            (
+                "item fixo de outro orçamento",
+                self.dados(itens_fixos=[
+                    {"id": item_de_outro_orcamento, "quantidade": "1"},
+                ]),
+            ),
+            (
+                "serviço repetido nos itens fixos",
+                self.dados(itens_fixos=[
+                    {"id": self.item_fixo_id, "quantidade": "1"},
+                    {"servico": self.servico_fixo.id, "quantidade": "1"},
+                ]),
+            ),
+        ]
+
+        for descricao, dados in casos:
+            with self.subTest(descricao):
+                resposta = self.precificar(
+                    dados,
+                    usuario=self.usuario_sem_permissao
+                )
+
+                self.assertResposta(resposta, 403, {
+                    "detail": MENSAGEM_SEM_PERMISSAO
+                })
+                self.assertNaoAvancou()
+
+    def test_campo_invalido_vem_antes_do_status_e_da_permissao(self):
+        # As regras de cada item, como o preço zero sem justificativa, são
+        # validadas junto com os campos.
+        orcamento_id = self.criar_em_avaliacao_tecnica()
+        sem_itens_fixos = self.dados_precificacao(orcamento_id)
+        del sem_itens_fixos["itens_fixos"]
+
+        casos = [
+            (
+                "lista ausente",
+                sem_itens_fixos,
+                {"itens_fixos": ["Este campo é obrigatório."]},
+            ),
+            (
+                "preço zero sem justificativa",
+                self.dados_precificacao(orcamento_id, preco="0"),
+                {"itens_avaliacao": [{"descricao_valor_zero": [
+                    "Informe o motivo para o item possuir preço "
+                    "unitário igual a zero."
+                ]}]},
+            ),
+        ]
+
+        for descricao, dados, erro in casos:
+            with self.subTest(descricao):
+                resposta = self.precificar(
+                    dados,
+                    usuario=self.usuario_sem_permissao,
+                    orcamento_id=orcamento_id
+                )
+
+                self.assertResposta(resposta, 400, erro)
+                self.assertEqual(
+                    self.recarregar(orcamento_id).status,
+                    "AVALIACAO_TECNICA"
+                )
 
     def test_status_errado_e_recusado(self):
         orcamento_id = self.criar_em_avaliacao_tecnica()

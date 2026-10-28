@@ -12,6 +12,12 @@ from .base import (
 )
 
 
+MENSAGEM_SEM_PERMISSAO = (
+    "O usuário não possui permissão para realizar a definição técnica "
+    "do orçamento."
+)
+
+
 class ConcluirDefinicaoTecnicaTests(OrcamentoAPITestCase):
     def setUp(self):
         self.orcamento_id = self.criar_em_definicao_tecnica()
@@ -154,6 +160,74 @@ class ConcluirDefinicaoTecnicaTests(OrcamentoAPITestCase):
                     self.recarregar(orcamento_id).status,
                     "A_ENVIAR"
                 )
+
+    def test_cliente_inativo_vem_antes_da_permissao(self):
+        self.desativar_cliente()
+
+        resposta = self.concluir(
+            self.dados_definicao(self.orcamento_id),
+            usuario=self.usuario_sem_permissao
+        )
+
+        self.assertResposta(resposta, 400, {
+            "cliente": [MENSAGEM_CLIENTE_INATIVO]
+        })
+        self.assertNaoAvancou()
+
+    def test_permissao_vem_antes_das_regras_do_corpo(self):
+        # O avaliador, a data e a composição dos itens são conferidos depois
+        # da permissão.
+        casos = [
+            (
+                "avaliador inelegível",
+                self.dados_definicao(
+                    self.orcamento_id,
+                    avaliador=criar_avaliador("Inativo", ativo=False)
+                ),
+            ),
+            (
+                "data anterior a hoje",
+                self.dados_definicao(
+                    self.orcamento_id,
+                    data=hoje() - timedelta(days=1)
+                ),
+            ),
+            (
+                "sem item por avaliação",
+                self.dados_definicao(
+                    self.orcamento_id,
+                    itens=[{"id": self.item_fixo_id}]
+                ),
+            ),
+        ]
+
+        for descricao, dados in casos:
+            with self.subTest(descricao):
+                resposta = self.concluir(
+                    dados,
+                    usuario=self.usuario_sem_permissao
+                )
+
+                self.assertResposta(resposta, 403, {
+                    "detail": MENSAGEM_SEM_PERMISSAO
+                })
+                self.assertNaoAvancou()
+
+    def test_campo_invalido_vem_antes_do_status_e_da_permissao(self):
+        orcamento_id = self.criar_a_enviar()
+        dados = self.dados_definicao(orcamento_id)
+        del dados["data_avaliacao"]
+
+        resposta = self.concluir(
+            dados,
+            usuario=self.usuario_sem_permissao,
+            orcamento_id=orcamento_id
+        )
+
+        self.assertResposta(resposta, 400, {
+            "data_avaliacao": ["Este campo é obrigatório."]
+        })
+        self.assertEqual(self.recarregar(orcamento_id).status, "A_ENVIAR")
 
     def test_cliente_inativo_e_recusado(self):
         self.desativar_cliente()
