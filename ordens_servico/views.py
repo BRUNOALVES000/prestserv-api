@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from colaboradores.models import Colaborador
+from colaboradores.serializers import ColaboradorElegivelLeituraSerializer
 from config.permissoes import PermissaoPadraoGlobal
 
 from .models import ConclusaoOrdemServico, HistoricoOrdemServico, OrdemServico
@@ -20,7 +21,6 @@ from .serializers import (
     OrdemServicoListaSerializer,
     PausarOrdemServicoSerializer,
     RedefinirOrdemServicoSerializer,
-    TecnicoElegivelLeituraSerializer,
     obter_mensagem_inelegibilidade_tecnico,
 )
 from .visibilidade import VisibilidadeOrdemServicoMixin
@@ -155,7 +155,7 @@ class OrdemServicoTecnicosElegiveisView(
             if obter_mensagem_inelegibilidade_tecnico(colaborador) is None
         ]
 
-        serializer = TecnicoElegivelLeituraSerializer(
+        serializer = ColaboradorElegivelLeituraSerializer(
             tecnicos,
             many=True
         )

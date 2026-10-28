@@ -395,6 +395,22 @@ class ColaboradorReenviarCredenciaisSerializer(serializers.Serializer):
         return enviar_credenciais_colaborador(colaborador)
 
 
+class ColaboradorElegivelLeituraSerializer(serializers.ModelSerializer):
+    """
+    Colaborador nas listas de elegíveis: os avaliadores do orçamento e os
+    técnicos responsáveis da ordem de serviço.
+    """
+
+    class Meta:
+        model = Colaborador
+        fields = (
+            "id",
+            "nome",
+            "cargo",
+        )
+        read_only_fields = fields
+
+
 
 '''
 from django.contrib.auth import get_user_model

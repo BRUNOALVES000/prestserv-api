@@ -1,9 +1,12 @@
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from colaboradores.models import Colaborador
+from colaboradores.serializers import ColaboradorElegivelLeituraSerializer
 from config.permissoes import PermissaoPadraoGlobal
 
 from .enums import FormaEnvioOrcamentoEnum, StatusOrcamentoEnum
@@ -34,6 +37,7 @@ from .serializers import (
     ReativarOrcamentoSerializer,
     HistoricoOrcamentoLeituraSerializer,
     AprovarOrcamentoReprovadoSerializer,
+    obter_mensagem_inelegibilidade_avaliador,
 )
 from .visibilidade import VisibilidadeOrcamentoMixin
 
@@ -87,6 +91,66 @@ class OrcamentoDetalharAtualizarRascunhoView(
             return OrcamentoDetalheSerializer
 
         return OrcamentoRascunhoAtualizarSerializer
+
+
+class OrcamentoAvaliadoresElegiveisView(
+    APIView
+):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento; a lista em si é de colaboradores.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request
+    ):
+        # A lista serve à escolha do avaliador, na definição técnica e na
+        # reatribuição: quem não faz nenhuma das duas não a recebe.
+        if not (
+            request.user.has_perm(
+                "orcamentos.definir_tecnica_orcamento"
+            )
+            or request.user.has_perm(
+                "orcamentos.reatribuir_avaliador_orcamento"
+            )
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para escolher o avaliador do orçamento."
+            )
+
+        colaboradores = (
+            Colaborador.objects
+            .select_related("usuario")
+            .order_by("nome", "id")
+        )
+
+        # A mesma regra da definição técnica e da reatribuição decide quem
+        # entra, então a lista traz exatamente os avaliadores que elas
+        # aceitam.
+        avaliadores = [
+            colaborador
+            for colaborador in colaboradores
+            if obter_mensagem_inelegibilidade_avaliador(colaborador) is None
+        ]
+
+        serializer = ColaboradorElegivelLeituraSerializer(
+            avaliadores,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
 
 
 class OrcamentoConcluirDefinicaoTecnicaView(
