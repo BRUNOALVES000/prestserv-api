@@ -14,6 +14,15 @@ from .base import (
 )
 
 
+MENSAGEM_SEM_PERMISSAO_AVALIACAO = (
+    "O usuário não possui permissão para realizar avaliações de orçamento."
+)
+
+MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO = (
+    "Somente o avaliador responsável pode concluir esta avaliação técnica."
+)
+
+
 class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
     def ver(self, orcamento_id, usuario=None):
         return self.como(usuario or self.usuario_consulta).get(
@@ -172,22 +181,18 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
         self.assertTrue(detalhe["avaliacao_concluida_em"].endswith("-03:00"))
 
     def test_quem_nao_e_o_avaliador_responsavel_e_recusado(self):
-        # O superusuário passa em qualquer has_perm, mas não na
-        # checagem por objeto do avaliador responsável.
-        for usuario in (
-            self.usuario_sem_permissao,
-            self.usuario_avaliador_gestor,
-            self.superusuario,
+        # Sem a permissão de avaliar, o 403 é o da permissão. A Ana pode
+        # avaliar, e o superusuário passa em qualquer has_perm, mas nenhum
+        # dos dois passa na checagem por objeto do avaliador responsável.
+        for usuario, mensagem in (
+            (self.usuario_sem_permissao, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+            (self.usuario_avaliador_gestor, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+            (self.superusuario, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
         ):
             with self.subTest(usuario.username):
                 resposta = self.concluir(self.dados, usuario=usuario)
 
-                self.assertResposta(resposta, 400, {
-                    "non_field_errors": [
-                        "Somente o avaliador responsável pode concluir "
-                        "esta avaliação técnica."
-                    ]
-                })
+                self.assertResposta(resposta, 403, {"detail": mensagem})
                 self.assertNaoAvancou()
 
     def test_status_errado_e_recusado(self):

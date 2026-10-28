@@ -383,7 +383,7 @@ class HistoricoRecusasTests(HistoricoTestCase):
             "orcamentos-concluir-avaliacao-tecnica",
             self.usuario_avaliador_gestor,
             self.dados_avaliacao(orcamento_id),
-            400
+            403
         )
 
     def test_reatribuicao_sem_motivo(self):

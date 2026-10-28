@@ -112,6 +112,49 @@ class ValidacaoAvaliadorMixin:
         )
 
 
+class ValidacaoAvaliadorResponsavelMixin:
+    """
+    Avaliação técnica: só o avaliador responsável atual trabalha nela, e só
+    com o orçamento em avaliação técnica.
+    """
+
+    def _validar_status_avaliacao_tecnica(
+        self,
+        orcamento
+    ):
+        if (
+            orcamento.status
+            != StatusOrcamentoEnum.AVALIACAO_TECNICA.value
+        ):
+            raise serializers.ValidationError(
+                "O orçamento não está na etapa "
+                "de avaliação técnica."
+            )
+
+    def _validar_avaliador_responsavel(
+        self,
+        orcamento,
+        verbo
+    ):
+        request = self.context[
+            "request"
+        ]
+
+        avaliador = (
+            orcamento.avaliador_responsavel
+        )
+
+        # Sem avaliador, ninguém é o responsável.
+        if (
+            avaliador is None
+            or avaliador.usuario_id != request.user.id
+        ):
+            raise PermissionDenied(
+                f"Somente o avaliador responsável pode {verbo} "
+                "esta avaliação técnica."
+            )
+
+
 class SnapshotClienteMixin:
     def _aplicar_snapshot_cliente(
         self,
@@ -2156,6 +2199,7 @@ class ItemAvaliacaoTecnicaSerializer(
 class ConcluirAvaliacaoTecnicaSerializer(
     ValidacaoClienteAtivoOrcamentoMixin,
     ValidacaoAvaliadorMixin,
+    ValidacaoAvaliadorResponsavelMixin,
     serializers.Serializer
 ):
     itens = ItemAvaliacaoTecnicaSerializer(
@@ -2163,7 +2207,7 @@ class ConcluirAvaliacaoTecnicaSerializer(
     )
 
     def validate(self, dados):
-        self._validar_status(
+        self._validar_status_avaliacao_tecnica(
             self.instance
         )
 
@@ -2171,8 +2215,17 @@ class ConcluirAvaliacaoTecnicaSerializer(
             self.instance
         )
 
+        self._validar_usuario_avaliacao()
+
         self._validar_avaliador_responsavel(
-            self.instance
+            self.instance,
+            "concluir"
+        )
+
+        # O avaliador que perdeu a elegibilidade depois da definição não
+        # conclui mais a avaliação.
+        self._validar_elegibilidade_avaliador(
+            self.instance.avaliador_responsavel
         )
 
         self._resolver_itens_avaliacao(
@@ -2182,48 +2235,19 @@ class ConcluirAvaliacaoTecnicaSerializer(
 
         return dados
 
-    def _validar_status(
-        self,
-        orcamento
+    def _validar_usuario_avaliacao(
+        self
     ):
-        if (
-            orcamento.status
-            != StatusOrcamentoEnum.AVALIACAO_TECNICA.value
-        ):
-            raise serializers.ValidationError(
-                "O orçamento não está na etapa "
-                "de avaliação técnica."
-            )
-
-    def _validar_avaliador_responsavel(
-        self,
-        orcamento
-    ):
-        avaliador = (
-            orcamento.avaliador_responsavel
-        )
-
-        if avaliador is None:
-            raise serializers.ValidationError(
-                "O orçamento não possui "
-                "avaliador responsável."
-            )
-
-        self._validar_elegibilidade_avaliador(
-            avaliador
-        )
-
         request = self.context[
             "request"
         ]
 
-        if (
-            request.user.id
-            != avaliador.usuario_id
+        if not request.user.has_perm(
+            "orcamentos.avaliar_orcamento"
         ):
-            raise serializers.ValidationError(
-                "Somente o avaliador responsável "
-                "pode concluir esta avaliação técnica."
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para realizar avaliações de orçamento."
             )
 
     def _resolver_itens_avaliacao(
@@ -2348,7 +2372,7 @@ class ConcluirAvaliacaoTecnicaSerializer(
             .get(pk=instance.pk)
         )
 
-        self._validar_status(
+        self._validar_status_avaliacao_tecnica(
             orcamento
         )
 
@@ -2356,8 +2380,15 @@ class ConcluirAvaliacaoTecnicaSerializer(
             orcamento
         )
 
+        self._validar_usuario_avaliacao()
+
         self._validar_avaliador_responsavel(
-            orcamento
+            orcamento,
+            "concluir"
+        )
+
+        self._validar_elegibilidade_avaliador(
+            orcamento.avaliador_responsavel
         )
 
         itens_resolvidos = (
