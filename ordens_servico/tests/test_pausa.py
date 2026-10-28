@@ -1,7 +1,7 @@
 from datetime import time, timedelta
 
 from colaboradores.models import Colaborador
-from orcamentos.tests.base import hoje, instante_local, relogio_em
+from orcamentos.tests.base import hoje, instante_local, relogio_em, url
 
 from ..enums import MotivoPausaEnum
 from ..models import HistoricoOrdemServico, OrdemServico
@@ -158,14 +158,14 @@ class PausarOrdemServicoTests(OrdemServicoTestCase):
             ).tecnico_responsavel,
             self.tecnico
         )
+        resposta = self.como(self.usuario_escolha_tecnico).get(
+            url("ordens-servico-tecnicos-elegiveis")
+        )
+
+        self.assertResposta(resposta, 200)
         self.assertIn(
             self.tecnico.id,
-            [
-                tecnico["id"]
-                for tecnico in self.consultar(
-                    "ordens-servico-tecnicos-elegiveis"
-                )
-            ]
+            [tecnico["id"] for tecnico in resposta.json()]
         )
 
         instante = instante_local(hoje() + timedelta(days=1), time(11, 0))

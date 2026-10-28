@@ -140,6 +140,15 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             ["cancelar_ordem_servico"]
         )
 
+        # A lista de técnicos elegíveis serve à escolha do técnico e exige
+        # view_ordemservico e definir_ordem_servico. Sem colaborador, este
+        # usuário não aparece na lista.
+        cls.usuario_escolha_tecnico = criar_usuario_ordem_servico(
+            "escolha.tecnico@prestserv.test",
+            "Escolha do técnico",
+            ["view_ordemservico", "definir_ordem_servico"]
+        )
+
         # Técnicos elegíveis para a OS. Os colaboradores do orçamento
         # (Carlos e Ana) só podem avaliar orçamentos.
         cls.tecnico = criar_tecnico("Rafael Técnico")

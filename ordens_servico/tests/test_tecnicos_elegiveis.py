@@ -17,7 +17,7 @@ from .base import (
 class TecnicosElegiveisTests(OrdemServicoTestCase):
     def listar_tecnicos(self, usuario=None):
         return self.como(
-            usuario or self.usuario_consulta_ordem_servico
+            usuario or self.usuario_escolha_tecnico
         ).get(url("ordens-servico-tecnicos-elegiveis"))
 
     def test_campos_e_ordem_por_nome(self):
