@@ -8,6 +8,7 @@ from clientes.models import Cliente
 from colaboradores.elegibilidade import obter_mensagem_inelegibilidade
 from colaboradores.models import Colaborador
 from servicos.models import Servico
+from uteis.serializadores import CamposRestritosMixin
 from .enums import (
     AcaoHistoricoOrcamentoEnum,
     MotivoRascunhoEnum,
@@ -45,6 +46,9 @@ UNIDADES_FIXO_PERMITIDAS = frozenset({
 })
 
 VALOR_MAXIMO_ORCAMENTO = Decimal("99999999.99")
+
+# Sem esta permissão, os valores do orçamento não vêm na resposta.
+PERMISSAO_VER_VALORES = "orcamentos.ver_valores_orcamento"
 
 
 class ValidacaoClienteAtivoOrcamentoMixin:
@@ -948,8 +952,17 @@ class NomeUsuarioMixin:
 
 
 class ItemOrcamentoLeituraSerializer(
+    CamposRestritosMixin,
     serializers.ModelSerializer
 ):
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = (
+        "preco_unitario",
+        "subtotal",
+        "descricao_valor_zero",
+    )
+
     subtotal = serializers.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -978,8 +991,13 @@ class ItemOrcamentoLeituraSerializer(
 
 
 class OrcamentoListaSerializer(
+    CamposRestritosMixin,
     serializers.ModelSerializer
 ):
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente_nome = serializers.SerializerMethodField()
 
     tipo_orcamento = serializers.SerializerMethodField()
@@ -1028,9 +1046,15 @@ class OrcamentoListaSerializer(
 
 
 class OrcamentoDetalheSerializer(
+    CamposRestritosMixin,
     NomeUsuarioMixin,
     serializers.ModelSerializer
 ):
+    # Os valores de cada item ficam a cargo do serializer dos itens.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente_resumo = serializers.SerializerMethodField()
 
     endereco_resumo = serializers.SerializerMethodField()
@@ -1318,6 +1342,7 @@ class ItemOrcamentoCriacaoSerializer(
 
 
 class OrcamentoCriarSerializer(
+    CamposRestritosMixin,
     ValidacaoMotivoRascunhoMixin,
     ValidacaoUnicidadeServicoOrcamentoMixin,
     AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin,
@@ -1325,6 +1350,11 @@ class OrcamentoCriarSerializer(
     # EnderecoOrcamentoMixin,
     serializers.ModelSerializer
 ):
+    # Vale na resposta do cadastro.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente = serializers.PrimaryKeyRelatedField(
         queryset=Cliente.objects.filter(
             ativo=True
@@ -1520,12 +1550,18 @@ class ItemOrcamentoAtualizacaoSerializer(
 
 
 class OrcamentoRascunhoAtualizarSerializer(
+    CamposRestritosMixin,
     ValidacaoMotivoRascunhoMixin,
     AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin,
     EnderecoOrcamentoMixin,
     SincronizacaoItensMixin,
     serializers.ModelSerializer
 ):
+    # Vale na resposta da edição do rascunho.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente = serializers.PrimaryKeyRelatedField(
         queryset=Cliente.objects.filter(
             ativo=True
