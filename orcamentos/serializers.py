@@ -2182,6 +2182,29 @@ class OrcamentoAvaliacaoTecnicaSerializer(
         read_only_fields = fields
 
 
+class AcessarAvaliacaoTecnicaSerializer(
+    ValidacaoAvaliadorResponsavelMixin,
+    serializers.Serializer
+):
+    """
+    Confere, sem gravar nada, se o usuário pode abrir a tela da avaliação
+    técnica: só o avaliador responsável, com o orçamento em avaliação
+    técnica. A elegibilidade do avaliador é conferida na conclusão.
+    """
+
+    def validate(self, dados):
+        self._validar_status_avaliacao_tecnica(
+            self.instance
+        )
+
+        self._validar_avaliador_responsavel(
+            self.instance,
+            "acessar"
+        )
+
+        return dados
+
+
 class ItemAvaliacaoTecnicaSerializer(
     serializers.Serializer
 ):

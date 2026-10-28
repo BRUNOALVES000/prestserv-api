@@ -14,6 +14,8 @@ from .base import (
 )
 
 
+MENSAGEM_STATUS = "O orçamento não está na etapa de avaliação técnica."
+
 MENSAGEM_SEM_PERMISSAO_AVALIACAO = (
     "O usuário não possui permissão para realizar avaliações de orçamento."
 )
@@ -25,7 +27,8 @@ MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO = (
 
 class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
     def ver(self, orcamento_id, usuario=None):
-        return self.como(usuario or self.usuario_consulta).get(
+        # Por padrão, pelo Carlos, o avaliador dos orçamentos das fixtures.
+        return self.como(usuario or self.usuario_avaliador).get(
             url("orcamentos-avaliacao-tecnica", orcamento_id)
         )
 
@@ -81,17 +84,16 @@ class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
             ],
         })
 
-    def test_sem_avaliador_omite_o_nome_e_nao_checa_status(self):
+    def test_fora_da_avaliacao_tecnica_e_recusado(self):
+        # Quem vê o orçamento e não é o avaliador recebe o erro de status, e
+        # não o 403: o status vem antes do avaliador responsável.
         orcamento_id = self.criar_em_definicao_tecnica()
 
-        resposta = self.ver(orcamento_id)
+        resposta = self.ver(orcamento_id, self.usuario_consulta)
 
-        self.assertResposta(resposta, 200)
-        corpo = resposta.json()
-        self.assertEqual(corpo["status"], "DEFINICAO_TECNICA")
-        self.assertIsNone(corpo["avaliador_responsavel"])
-        self.assertNotIn("avaliador_responsavel_nome", corpo)
-        self.assertIsNone(corpo["data_avaliacao"])
+        self.assertResposta(resposta, 400, {
+            "non_field_errors": [MENSAGEM_STATUS]
+        })
 
     def test_sem_view_orcamento_e_recusado(self):
         orcamento_id = self.criar_em_avaliacao_tecnica()

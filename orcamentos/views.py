@@ -15,6 +15,7 @@ from .models import (
 from .pdfs import gerar_pdf_orcamento
 from .emails import enviar_orcamento_email
 from .serializers import (
+    AcessarAvaliacaoTecnicaSerializer,
     ConcluirAvaliacaoTecnicaSerializer,
     ConcluirDefinicaoTecnicaSerializer,
     ConcluirPrecificacaoSerializer,
@@ -150,6 +151,36 @@ class OrcamentoAvaliacaoTecnicaView(
     serializer_class = (
         OrcamentoAvaliacaoTecnicaSerializer
     )
+
+    def retrieve(
+        self,
+        request,
+        *args,
+        **kwargs
+    ):
+        orcamento = self.get_object()
+
+        # A tela é só do avaliador responsável, com o orçamento em avaliação
+        # técnica. As checagens ficam num serializer para o erro de status
+        # sair em non_field_errors, como nas ações.
+        serializer = AcessarAvaliacaoTecnicaSerializer(
+            orcamento,
+            data={},
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        return Response(
+            self.get_serializer(
+                orcamento
+            ).data,
+            status=status.HTTP_200_OK
+        )
 
 
 class OrcamentoConcluirAvaliacaoTecnicaView(
