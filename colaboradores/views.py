@@ -44,6 +44,10 @@ class ColaboradorDetalharAtualizarView(generics.RetrieveUpdateAPIView):
 class ColaboradorReenviarCredenciaisView(APIView):
     permission_classes = (IsAuthenticated, PermissaoPadraoGlobal,)
     queryset = Colaborador.objects.select_related("usuario", "endereco").all()
+    # O reenvio redefine a senha do colaborador: é uma alteração, e não um
+    # cadastro, então o PermissaoPadraoGlobal exige change_colaborador, e não
+    # o add_colaborador de um POST comum. Vale para todos os métodos da rota.
+    acao_permissao = "change"
 
     def post(self, request, pk):
         colaborador = get_object_or_404(Colaborador, pk=pk)
