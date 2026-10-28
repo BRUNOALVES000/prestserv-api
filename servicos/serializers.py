@@ -1,9 +1,16 @@
 from rest_framework import serializers
+from uteis.serializadores import CamposRestritosMixin
 from .enums import TipoPrecoServicoEnum
 from .models import Servico
 
+# Sem esta permissão, o preço do serviço não vem na resposta.
+PERMISSAO_VER_PRECOS = "servicos.ver_precos_servico"
 
-class ServicoListaSerializer(serializers.ModelSerializer):
+
+class ServicoListaSerializer(
+    CamposRestritosMixin,
+    serializers.ModelSerializer
+):
     '''
     tipo_preco_display = serializers.CharField(
         source="get_tipo_preco_display",
@@ -15,6 +22,10 @@ class ServicoListaSerializer(serializers.ModelSerializer):
         read_only=True
     )
     '''
+
+    permissao_campos_restritos = PERMISSAO_VER_PRECOS
+
+    campos_restritos = ("preco",)
 
     class Meta:
         model = Servico
@@ -31,7 +42,10 @@ class ServicoListaSerializer(serializers.ModelSerializer):
             "ativo",
         )
 
-class ServicoSerializer(serializers.ModelSerializer):
+class ServicoSerializer(
+    CamposRestritosMixin,
+    serializers.ModelSerializer
+):
     '''
     tipo_preco_display = serializers.CharField(
         source="get_tipo_preco_display",
@@ -43,6 +57,11 @@ class ServicoSerializer(serializers.ModelSerializer):
         read_only=True
     )
     '''
+
+    # Vale também nas respostas do cadastro e da edição.
+    permissao_campos_restritos = PERMISSAO_VER_PRECOS
+
+    campos_restritos = ("preco",)
 
     class Meta:
         model = Servico
