@@ -26,6 +26,7 @@ from .fluxo import (
     calcular_reativacao,
     registrar_aprovacao,
     registrar_transicao,
+    renovacao_mantem_preco_sem_respaldo,
     status_apos_aprovacao_de_reprovado,
     status_apos_reativacao,
 )
@@ -436,19 +437,33 @@ class ReativacaoOrcamentoMixin(
                 "para reativar orçamentos."
             )
 
-    def _calcular_reativacao(self, orcamento, bloquear=False):
-        calculo = calcular_reativacao(
-            orcamento,
-            bloquear=bloquear
-        )
-
-        self._validar_limite_reativacao(
+    def _validar_usuario_preco_sem_respaldo(self, calculo):
+        # Confirmar a renovação vale como aprovação dos preços que não vêm
+        # do catálogo, e só quem pode precificar os aprova.
+        if not renovacao_mantem_preco_sem_respaldo(
             calculo
-        )
+        ):
+            return
 
-        return calculo
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.precificar_orcamento"
+        ):
+            raise PermissionDenied(
+                "Este orçamento mantém preços que não vêm do "
+                "catálogo (itens por avaliação ou itens com aviso). "
+                "Somente quem pode precificar orçamentos pode "
+                "confirmar a renovação."
+            )
 
     def _validar_limite_reativacao(self, calculo):
+        # Sem renovação, o catálogo não é consultado e o total não muda.
+        if not calculo["renovar"]:
+            return
+
         if (calculo["valor_total_novo"] > VALOR_MAXIMO_ORCAMENTO):
             raise serializers.ValidationError(
                 "Com os preços atuais do catálogo, o valor total "
@@ -475,21 +490,6 @@ class AprovacaoOrcamentoReprovadoMixin(
         self._validar_cliente_ativo(
             orcamento
         )
-
-    def _calcular_aprovacao_de_reprovado(self, orcamento, bloquear=False):
-        calculo = calcular_aprovacao_de_reprovado(
-            orcamento,
-            bloquear=bloquear
-        )
-
-        # Dentro da validade, o catálogo não é consultado e o total não
-        # muda.
-        if calculo["renovar"]:
-            self._validar_limite_reativacao(
-                calculo
-            )
-
-        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -3967,6 +3967,8 @@ class PreviaReativacaoLeituraSerializer(
 
     precos_alterados = serializers.BooleanField(read_only=True)
 
+    exige_precificacao = serializers.BooleanField(read_only=True)
+
     valor_total_atual = serializers.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -4001,7 +4003,8 @@ class PreviaReativacaoSerializer(
     """
     Confere se o orçamento pode ser reativado ou, se estiver reprovado,
     aprovado, e calcula a prévia, sem gravar. A permissão própria e o
-    motivo só são exigidos na confirmação.
+    motivo só são exigidos na confirmação. A prévia também informa se a
+    confirmação vai exigir a permissão de precificar, sem conferi-la.
     """
 
     def validate(self, dados):
@@ -4012,7 +4015,7 @@ class PreviaReativacaoSerializer(
                 orcamento
             )
 
-            calculo = self._calcular_aprovacao_de_reprovado(
+            calculo = calcular_aprovacao_de_reprovado(
                 orcamento
             )
 
@@ -4025,7 +4028,7 @@ class PreviaReativacaoSerializer(
                 orcamento
             )
 
-            calculo = self._calcular_reativacao(
+            calculo = calcular_reativacao(
                 orcamento
             )
 
@@ -4034,11 +4037,18 @@ class PreviaReativacaoSerializer(
                 calculo
             )
 
+        self._validar_limite_reativacao(
+            calculo
+        )
+
         self.previa = {
             **calculo,
             "id": orcamento.id,
             "status_atual": orcamento.status,
             "status_resultante": status_resultante.value,
+            "exige_precificacao": renovacao_mantem_preco_sem_respaldo(
+                calculo
+            ),
         }
 
         return dados
@@ -4061,8 +4071,16 @@ class ReativarOrcamentoSerializer(
 
         self._validar_usuario_reativacao()
 
-        self._calcular_reativacao(
+        calculo = calcular_reativacao(
             self.instance
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         return dados
@@ -4085,9 +4103,17 @@ class ReativarOrcamentoSerializer(
 
         self._validar_usuario_reativacao()
 
-        calculo = self._calcular_reativacao(
+        calculo = calcular_reativacao(
             orcamento,
             bloquear=True
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         aplicar_reativacao(
@@ -4118,8 +4144,16 @@ class AprovarOrcamentoReprovadoSerializer(
 
         self._validar_usuario_decisao()
 
-        self._calcular_aprovacao_de_reprovado(
+        calculo = calcular_aprovacao_de_reprovado(
             self.instance
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         return dados
@@ -4142,9 +4176,17 @@ class AprovarOrcamentoReprovadoSerializer(
 
         self._validar_usuario_decisao()
 
-        calculo = self._calcular_aprovacao_de_reprovado(
+        calculo = calcular_aprovacao_de_reprovado(
             orcamento,
             bloquear=True
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         aplicar_aprovacao_de_reprovado(

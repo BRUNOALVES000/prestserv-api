@@ -83,6 +83,15 @@ class ReativacaoTestCase(OrcamentoAPITestCase):
             ["reativar_orcamento"]
         )
 
+        # Quem também pode precificar confirma a renovação que mantém
+        # preços que não vêm do catálogo (itens por avaliação ou itens com
+        # aviso).
+        cls.usuario_reativacao_precificacao = criar_usuario(
+            "reativacao.precificacao@prestserv.test",
+            "Reativação e precificação",
+            ["reativar_orcamento", "precificar_orcamento"]
+        )
+
     def vencido(self, orcamento_id, hora=time(12, 0)):
         """Congela o relógio no dia seguinte ao fim da validade."""
         validade = self.recarregar(orcamento_id).data_validade
@@ -205,6 +214,7 @@ class PreviaReativacaoTests(ReativacaoTestCase):
                     "status_atual": status,
                     "status_resultante": status,
                     "precos_alterados": False,
+                    "exige_precificacao": False,
                     "valor_total_atual": "240.00",
                     "valor_total_novo": "240.00",
                     "data_validade_atual": validade.isoformat(),
@@ -617,7 +627,10 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
         self.mudar_catalogo(luminaria, preco=Decimal("50.00"))
 
         with self.vencido(orcamento_id):
-            resposta = self.reativar(orcamento_id)
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(
@@ -647,7 +660,10 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
         )
 
         with self.vencido(orcamento_id):
-            resposta = self.reativar(orcamento_id)
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(
@@ -910,7 +926,8 @@ class HistoricoReativacaoTests(ReativacaoTestCase):
         with relogio_em(instante):
             resposta = self.reativar(
                 orcamento_id,
-                motivo="  Cliente pediu para retomar  "
+                motivo="  Cliente pediu para retomar  ",
+                usuario=self.usuario_reativacao_precificacao
             )
 
         self.assertResposta(resposta, 200)
@@ -933,7 +950,7 @@ class HistoricoReativacaoTests(ReativacaoTestCase):
                 "REATIVACAO",
                 "AGUARDANDO_APROVACAO",
                 "A_ENVIAR",
-                self.usuario_reativacao,
+                self.usuario_reativacao_precificacao,
                 "Cliente pediu para retomar",
                 instante,
             )

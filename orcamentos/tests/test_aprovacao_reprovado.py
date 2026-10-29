@@ -9,6 +9,7 @@ from ..fluxo import TRANSICOES_PERMITIDAS
 from ..models import HistoricoOrcamento, Orcamento
 from .base import (
     MENSAGEM_CLIENTE_INATIVO,
+    criar_usuario,
     hoje,
     instante_local,
     relogio_em,
@@ -39,6 +40,18 @@ MENSAGEM_REENVIO = (
 
 class AprovacaoReprovadoTestCase(ReativacaoTestCase):
     """Atalhos para reprovar um orçamento e aprová-lo depois."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+
+        # Quem também pode precificar confirma a aprovação que renova a
+        # proposta vencida mantendo preços que não vêm do catálogo.
+        cls.usuario_decisao_precificacao = criar_usuario(
+            "decisao.precificacao@prestserv.test",
+            "Decisão e precificação",
+            ["decidir_orcamento", "precificar_orcamento"]
+        )
 
     def criar_reprovado(self, forma_envio="EMAIL"):
         # 3 x 80,00 + 10 x 12,50 = 365,00, enviado e reprovado.
@@ -173,7 +186,10 @@ class AprovarReprovadoTests(AprovacaoReprovadoTestCase):
         )
 
         with self.vencido(orcamento_id):
-            resposta = self.aprovar_reprovado(orcamento_id)
+            resposta = self.aprovar_reprovado(
+                orcamento_id,
+                usuario=self.usuario_decisao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(resposta.json()["status"], "APROVADO")
@@ -271,7 +287,10 @@ class AprovarReprovadoTests(AprovacaoReprovadoTestCase):
         )
 
         with self.vencido(orcamento_id):
-            resposta = self.aprovar_reprovado(orcamento_id)
+            resposta = self.aprovar_reprovado(
+                orcamento_id,
+                usuario=self.usuario_decisao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(resposta.json()["status"], "A_ENVIAR")
@@ -542,6 +561,7 @@ class PreviaAprovacaoReprovadoTests(AprovacaoReprovadoTestCase):
             "status_atual": "REPROVADO",
             "status_resultante": "APROVADO",
             "precos_alterados": False,
+            "exige_precificacao": False,
             "valor_total_atual": "365.00",
             "valor_total_novo": "365.00",
             "data_validade_atual": validade.isoformat(),
@@ -723,7 +743,13 @@ class HistoricoAprovacaoReprovadoTests(AprovacaoReprovadoTestCase):
         )
 
         with relogio_em(instante):
-            self.assertResposta(self.aprovar_reprovado(orcamento_id), 200)
+            self.assertResposta(
+                self.aprovar_reprovado(
+                    orcamento_id,
+                    usuario=self.usuario_decisao_precificacao
+                ),
+                200
+            )
 
         registro = HistoricoOrcamento.objects.filter(
             orcamento_id=orcamento_id

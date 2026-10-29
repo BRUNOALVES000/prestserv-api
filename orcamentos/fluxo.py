@@ -94,6 +94,9 @@ TRANSICOES_PERMITIDAS = {
 
     # Reativação de orçamento vencido: mantém o status ou, se algum
     # preço mudar, volta para A_ENVIAR para a proposta ser reenviada.
+    # Se a renovação mantém algum preço que não vem do catálogo (item por
+    # avaliação ou item com aviso), a confirmação exige também
+    # orcamentos.precificar_orcamento.
     (
         StatusOrcamentoEnum.A_ENVIAR,
         StatusOrcamentoEnum.A_ENVIAR,
@@ -112,7 +115,9 @@ TRANSICOES_PERMITIDAS = {
 
     # Aprovação de orçamento reprovado, quando o cliente volta atrás. Se
     # a proposta venceu e algum preço mudou, o orçamento volta para
-    # A_ENVIAR, como na reativação, para a proposta ser reenviada.
+    # A_ENVIAR, como na reativação, para a proposta ser reenviada. Com a
+    # proposta vencida, a renovação que mantém algum preço que não vem do
+    # catálogo exige também orcamentos.precificar_orcamento.
     (
         StatusOrcamentoEnum.REPROVADO,
         StatusOrcamentoEnum.APROVADO,
@@ -393,6 +398,25 @@ def status_apos_reativacao(orcamento, calculo):
         return StatusOrcamentoEnum.A_ENVIAR
 
     return StatusOrcamentoEnum(orcamento.status)
+
+
+def renovacao_mantem_preco_sem_respaldo(calculo):
+    """
+    Se a renovação calculada mantém algum preço que não vem do catálogo:
+    o de um item por avaliação, definido na precificação, ou o de um item
+    FIXO mantido com aviso. Confirmar essa renovação vale como aprovação
+    desses preços.
+
+    Sem renovação, a proposta continua como está, e nenhum preço é
+    confirmado.
+    """
+    if not calculo["renovar"]:
+        return False
+
+    return bool(calculo["itens_avaliacao"]) or any(
+        dados_item["aviso"] is not None
+        for dados_item in calculo["itens_fixos"]
+    )
 
 
 @transaction.atomic
