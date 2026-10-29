@@ -4,6 +4,8 @@ from unittest import mock
 
 from django.utils import timezone
 
+from ordens_servico.models import OrdemServico
+
 from ..enums import StatusOrcamentoEnum
 from ..fluxo import TRANSICOES_PERMITIDAS
 from ..models import HistoricoOrcamento, Orcamento
@@ -301,6 +303,50 @@ class AprovarReprovadoTests(AprovacaoReprovadoTestCase):
         self.assertEqual(
             self.recarregar(orcamento_id).valor_total,
             Decimal("1180.00")
+        )
+
+    def test_vencido_com_item_avaliacao_e_fixos_iguais_aprova_e_cria_a_os(
+        self
+    ):
+        # 2 x 80,00 do item FIXO + 1.000,00 do item AVALIACAO, sem mudança
+        # no catálogo.
+        orcamento_id = self.criar_com_avaliacao_a_enviar()
+        self.registrar_envio(orcamento_id)
+        self.reprovar(orcamento_id)
+        antes = self.estado(orcamento_id)
+        instante = instante_local(
+            antes["data_validade"] + timedelta(days=1),
+            time(9, 30)
+        )
+
+        with relogio_em(instante):
+            resposta = self.aprovar_reprovado(
+                orcamento_id,
+                usuario=self.usuario_decisao_precificacao
+            )
+
+        self.assertResposta(resposta, 200, {
+            "id": orcamento_id,
+            "status": "APROVADO",
+            "detail": MENSAGEM_APROVADO,
+        })
+
+        # Nenhum preço mudou: a proposta é renovada, e o envio continua
+        # valendo.
+        self.assertEqual(self.estado(orcamento_id), {
+            **antes,
+            "status": "APROVADO",
+            "concluido_em": instante,
+            "data_validade": antes["data_validade"] + timedelta(days=11),
+            "decisao_em": instante,
+            "decisao_registrada_por": self.usuario_decisao_precificacao.id,
+            "motivo_reprovacao": "",
+            "descricao_motivo_reprovacao": "",
+            "historico": antes["historico"] + 1,
+        })
+        self.assertEqual(
+            OrdemServico.objects.get(orcamento_id=orcamento_id).status,
+            "DEFINICAO"
         )
 
     def test_volta_para_a_enviar_e_pode_ser_reenviado_e_aprovado(self):
