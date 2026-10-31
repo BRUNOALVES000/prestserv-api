@@ -81,6 +81,7 @@ class OrdemServicoModeloTests(OrdemServicoTestCase):
             "definir_ordem_servico",
             "executar_ordem_servico",
             "cancelar_ordem_servico",
+            "ver_todas_ordens_servico",
         })
 
     def test_conclusao_comeca_vazia(self):

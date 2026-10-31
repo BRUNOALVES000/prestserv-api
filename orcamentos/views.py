@@ -1,9 +1,12 @@
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from colaboradores.models import Colaborador
+from colaboradores.serializers import ColaboradorElegivelLeituraSerializer
 from config.permissoes import PermissaoPadraoGlobal
 
 from .enums import FormaEnvioOrcamentoEnum, StatusOrcamentoEnum
@@ -15,6 +18,7 @@ from .models import (
 from .pdfs import gerar_pdf_orcamento
 from .emails import enviar_orcamento_email
 from .serializers import (
+    AcessarAvaliacaoTecnicaSerializer,
     ConcluirAvaliacaoTecnicaSerializer,
     ConcluirDefinicaoTecnicaSerializer,
     ConcluirPrecificacaoSerializer,
@@ -33,10 +37,15 @@ from .serializers import (
     ReativarOrcamentoSerializer,
     HistoricoOrcamentoLeituraSerializer,
     AprovarOrcamentoReprovadoSerializer,
+    obter_mensagem_inelegibilidade_avaliador,
 )
+from .visibilidade import VisibilidadeOrcamentoMixin
 
 
-class OrcamentoListarCriarView(generics.ListCreateAPIView):
+class OrcamentoListarCriarView(
+    VisibilidadeOrcamentoMixin,
+    generics.ListCreateAPIView
+):
     permission_classes = (IsAuthenticated, PermissaoPadraoGlobal,)
     queryset = Orcamento.objects.select_related("cliente").prefetch_related("itens").all()
 
@@ -47,6 +56,7 @@ class OrcamentoListarCriarView(generics.ListCreateAPIView):
 
 
 class OrcamentoDetalharAtualizarRascunhoView(
+    VisibilidadeOrcamentoMixin,
     generics.RetrieveUpdateAPIView
 ):
     http_method_names = [
@@ -83,12 +93,75 @@ class OrcamentoDetalharAtualizarRascunhoView(
         return OrcamentoRascunhoAtualizarSerializer
 
 
-class OrcamentoConcluirDefinicaoTecnicaView(APIView):
+class OrcamentoAvaliadoresElegiveisView(
+    APIView
+):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento; a lista em si é de colaboradores.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
+    )
+
+    def get(
+        self,
+        request
+    ):
+        # A lista serve à escolha do avaliador, na definição técnica e na
+        # reatribuição: quem não faz nenhuma das duas não a recebe.
+        if not (
+            request.user.has_perm(
+                "orcamentos.definir_tecnica_orcamento"
+            )
+            or request.user.has_perm(
+                "orcamentos.reatribuir_avaliador_orcamento"
+            )
+        ):
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para escolher o avaliador do orçamento."
+            )
+
+        colaboradores = (
+            Colaborador.objects
+            .select_related("usuario")
+            .order_by("nome", "id")
+        )
+
+        # A mesma regra da definição técnica e da reatribuição decide quem
+        # entra, então a lista traz exatamente os avaliadores que elas
+        # aceitam.
+        avaliadores = [
+            colaborador
+            for colaborador in colaboradores
+            if obter_mensagem_inelegibilidade_avaliador(colaborador) is None
+        ]
+
+        serializer = ColaboradorElegivelLeituraSerializer(
+            avaliadores,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+class OrcamentoConcluirDefinicaoTecnicaView(
+    VisibilidadeOrcamentoMixin,
+    APIView
+):
     permission_classes = (IsAuthenticated,)
     queryset = Orcamento.objects.select_related("cliente").prefetch_related("itens").all()
 
     def post(self, request, pk):
-        orcamento = get_object_or_404(self.queryset, pk=pk)
+        orcamento = get_object_or_404(self.get_queryset(), pk=pk)
 
         serializer = (
             ConcluirDefinicaoTecnicaSerializer(
@@ -120,6 +193,7 @@ class OrcamentoConcluirDefinicaoTecnicaView(APIView):
 
 
 class OrcamentoAvaliacaoTecnicaView(
+    VisibilidadeOrcamentoMixin,
     generics.RetrieveAPIView
 ):
     permission_classes = (
@@ -142,8 +216,39 @@ class OrcamentoAvaliacaoTecnicaView(
         OrcamentoAvaliacaoTecnicaSerializer
     )
 
+    def retrieve(
+        self,
+        request,
+        *args,
+        **kwargs
+    ):
+        orcamento = self.get_object()
+
+        # A tela é só do avaliador responsável, com o orçamento em avaliação
+        # técnica. As checagens ficam num serializer para o erro de status
+        # sair em non_field_errors, como nas ações.
+        serializer = AcessarAvaliacaoTecnicaSerializer(
+            orcamento,
+            data={},
+            context={
+                "request": request
+            }
+        )
+
+        serializer.is_valid(
+            raise_exception=True
+        )
+
+        return Response(
+            self.get_serializer(
+                orcamento
+            ).data,
+            status=status.HTTP_200_OK
+        )
+
 
 class OrcamentoConcluirAvaliacaoTecnicaView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -168,7 +273,7 @@ class OrcamentoConcluirAvaliacaoTecnicaView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -202,10 +307,19 @@ class OrcamentoConcluirAvaliacaoTecnicaView(
 
 
 class OrcamentoReatribuicoesAvaliadorView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
+    # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
+    # view_orcamento.
     permission_classes = (
         IsAuthenticated,
+        PermissaoPadraoGlobal,
+    )
+
+    queryset = (
+        Orcamento.objects
+        .all()
     )
 
     def get(
@@ -214,7 +328,7 @@ class OrcamentoReatribuicoesAvaliadorView(
         pk
     ):
         orcamento = get_object_or_404(
-            Orcamento,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -244,6 +358,7 @@ class OrcamentoReatribuicoesAvaliadorView(
 
 
 class OrcamentoReatribuirAvaliadorView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -265,7 +380,7 @@ class OrcamentoReatribuirAvaliadorView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -299,6 +414,7 @@ class OrcamentoReatribuirAvaliadorView(
 
 
 class OrcamentoConcluirPrecificacaoView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -322,7 +438,7 @@ class OrcamentoConcluirPrecificacaoView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -356,6 +472,7 @@ class OrcamentoConcluirPrecificacaoView(
 
 
 class OrcamentoPdfView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -377,7 +494,7 @@ class OrcamentoPdfView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -434,6 +551,7 @@ class OrcamentoPdfView(
 
 
 class OrcamentoRegistrarEnvioView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -457,7 +575,7 @@ class OrcamentoRegistrarEnvioView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -515,6 +633,7 @@ class OrcamentoRegistrarEnvioView(
 
 
 class OrcamentoAprovarView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -532,7 +651,7 @@ class OrcamentoAprovarView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -567,6 +686,7 @@ class OrcamentoAprovarView(
 
 
 class OrcamentoReprovarView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -584,7 +704,7 @@ class OrcamentoReprovarView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -632,6 +752,7 @@ class OrcamentoReprovarView(
 
 
 class OrcamentoPreviaReativacaoView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -653,7 +774,7 @@ class OrcamentoPreviaReativacaoView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -678,6 +799,7 @@ class OrcamentoPreviaReativacaoView(
 
 
 class OrcamentoReativarView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -698,7 +820,7 @@ class OrcamentoReativarView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -730,6 +852,7 @@ class OrcamentoReativarView(
 
 
 class OrcamentoAprovarReprovadoView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     permission_classes = (
@@ -750,7 +873,7 @@ class OrcamentoAprovarReprovadoView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 
@@ -794,6 +917,7 @@ class OrcamentoAprovarReprovadoView(
 
 
 class OrcamentoHistoricoView(
+    VisibilidadeOrcamentoMixin,
     APIView
 ):
     # O queryset de Orcamento faz o PermissaoPadraoGlobal exigir
@@ -814,7 +938,7 @@ class OrcamentoHistoricoView(
         pk
     ):
         orcamento = get_object_or_404(
-            self.queryset,
+            self.get_queryset(),
             pk=pk
         )
 

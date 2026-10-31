@@ -174,6 +174,10 @@ class OrdemServico(models.Model):
                 "cancelar_ordem_servico",
                 "Pode cancelar ordem de serviço"
             ),
+            (
+                "ver_todas_ordens_servico",
+                "Pode ver todas as ordens de serviço"
+            ),
         ]
 
     def __str__(self):

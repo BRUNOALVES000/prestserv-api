@@ -8,6 +8,7 @@ from clientes.models import Cliente
 from colaboradores.elegibilidade import obter_mensagem_inelegibilidade
 from colaboradores.models import Colaborador
 from servicos.models import Servico
+from uteis.serializadores import CamposRestritosMixin
 from .enums import (
     AcaoHistoricoOrcamentoEnum,
     MotivoRascunhoEnum,
@@ -25,6 +26,7 @@ from .fluxo import (
     calcular_reativacao,
     registrar_aprovacao,
     registrar_transicao,
+    renovacao_mantem_preco_sem_respaldo,
     status_apos_aprovacao_de_reprovado,
     status_apos_reativacao,
 )
@@ -46,6 +48,9 @@ UNIDADES_FIXO_PERMITIDAS = frozenset({
 
 VALOR_MAXIMO_ORCAMENTO = Decimal("99999999.99")
 
+# Sem esta permissão, os valores do orçamento não vêm na resposta.
+PERMISSAO_VER_VALORES = "orcamentos.ver_valores_orcamento"
+
 
 class ValidacaoClienteAtivoOrcamentoMixin:
     def _validar_cliente_ativo(self, orcamento):
@@ -66,25 +71,36 @@ class ValidacaoClienteAtivoOrcamentoMixin:
             })
 
 
+def obter_mensagem_inelegibilidade_avaliador(colaborador):
+    """
+    Confere se o colaborador pode ser o avaliador responsável de um
+    orçamento e devolve a mensagem do primeiro requisito que ele não
+    cumpre, ou None se ele for elegível.
+    """
+    return obter_mensagem_inelegibilidade(
+        colaborador,
+        papel="avaliador",
+        permissao="orcamentos.avaliar_orcamento",
+        mensagem_cargo=(
+            "A avaliação técnica deve ser "
+            "atribuída a um Técnico ou Gestor."
+        ),
+        mensagem_permissao=(
+            "O avaliador não possui permissão "
+            "para realizar avaliações "
+            "de orçamento."
+        )
+    )
+
+
 class ValidacaoAvaliadorMixin:
     def _validar_elegibilidade_avaliador(
         self,
         avaliador,
         campo_erro=None
     ):
-        mensagem = obter_mensagem_inelegibilidade(
-            avaliador,
-            papel="avaliador",
-            permissao="orcamentos.avaliar_orcamento",
-            mensagem_cargo=(
-                "A avaliação técnica deve ser "
-                "atribuída a um Técnico ou Gestor."
-            ),
-            mensagem_permissao=(
-                "O avaliador não possui permissão "
-                "para realizar avaliações "
-                "de orçamento."
-            )
+        mensagem = obter_mensagem_inelegibilidade_avaliador(
+            avaliador
         )
 
         if mensagem:
@@ -106,6 +122,49 @@ class ValidacaoAvaliadorMixin:
         raise serializers.ValidationError(
             mensagem
         )
+
+
+class ValidacaoAvaliadorResponsavelMixin:
+    """
+    Avaliação técnica: só o avaliador responsável atual trabalha nela, e só
+    com o orçamento em avaliação técnica.
+    """
+
+    def _validar_status_avaliacao_tecnica(
+        self,
+        orcamento
+    ):
+        if (
+            orcamento.status
+            != StatusOrcamentoEnum.AVALIACAO_TECNICA.value
+        ):
+            raise serializers.ValidationError(
+                "O orçamento não está na etapa "
+                "de avaliação técnica."
+            )
+
+    def _validar_avaliador_responsavel(
+        self,
+        orcamento,
+        verbo
+    ):
+        request = self.context[
+            "request"
+        ]
+
+        avaliador = (
+            orcamento.avaliador_responsavel
+        )
+
+        # Sem avaliador, ninguém é o responsável.
+        if (
+            avaliador is None
+            or avaliador.usuario_id != request.user.id
+        ):
+            raise PermissionDenied(
+                f"Somente o avaliador responsável pode {verbo} "
+                "esta avaliação técnica."
+            )
 
 
 class SnapshotClienteMixin:
@@ -378,19 +437,33 @@ class ReativacaoOrcamentoMixin(
                 "para reativar orçamentos."
             )
 
-    def _calcular_reativacao(self, orcamento, bloquear=False):
-        calculo = calcular_reativacao(
-            orcamento,
-            bloquear=bloquear
-        )
-
-        self._validar_limite_reativacao(
+    def _validar_usuario_preco_sem_respaldo(self, calculo):
+        # Confirmar a renovação vale como aprovação dos preços que não vêm
+        # do catálogo, e só quem pode precificar os aprova.
+        if not renovacao_mantem_preco_sem_respaldo(
             calculo
-        )
+        ):
+            return
 
-        return calculo
+        request = self.context[
+            "request"
+        ]
+
+        if not request.user.has_perm(
+            "orcamentos.precificar_orcamento"
+        ):
+            raise PermissionDenied(
+                "Este orçamento mantém preços que não vêm do "
+                "catálogo (itens por avaliação ou itens com aviso). "
+                "Somente quem pode precificar orçamentos pode "
+                "confirmar a renovação."
+            )
 
     def _validar_limite_reativacao(self, calculo):
+        # Sem renovação, o catálogo não é consultado e o total não muda.
+        if not calculo["renovar"]:
+            return
+
         if (calculo["valor_total_novo"] > VALOR_MAXIMO_ORCAMENTO):
             raise serializers.ValidationError(
                 "Com os preços atuais do catálogo, o valor total "
@@ -417,21 +490,6 @@ class AprovacaoOrcamentoReprovadoMixin(
         self._validar_cliente_ativo(
             orcamento
         )
-
-    def _calcular_aprovacao_de_reprovado(self, orcamento, bloquear=False):
-        calculo = calcular_aprovacao_de_reprovado(
-            orcamento,
-            bloquear=bloquear
-        )
-
-        # Dentro da validade, o catálogo não é consultado e o total não
-        # muda.
-        if calculo["renovar"]:
-            self._validar_limite_reativacao(
-                calculo
-            )
-
-        return calculo
 
 
 class ValidacaoMotivoRascunhoMixin:
@@ -948,8 +1006,17 @@ class NomeUsuarioMixin:
 
 
 class ItemOrcamentoLeituraSerializer(
+    CamposRestritosMixin,
     serializers.ModelSerializer
 ):
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = (
+        "preco_unitario",
+        "subtotal",
+        "descricao_valor_zero",
+    )
+
     subtotal = serializers.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -978,8 +1045,13 @@ class ItemOrcamentoLeituraSerializer(
 
 
 class OrcamentoListaSerializer(
+    CamposRestritosMixin,
     serializers.ModelSerializer
 ):
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente_nome = serializers.SerializerMethodField()
 
     tipo_orcamento = serializers.SerializerMethodField()
@@ -1028,9 +1100,15 @@ class OrcamentoListaSerializer(
 
 
 class OrcamentoDetalheSerializer(
+    CamposRestritosMixin,
     NomeUsuarioMixin,
     serializers.ModelSerializer
 ):
+    # Os valores de cada item ficam a cargo do serializer dos itens.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente_resumo = serializers.SerializerMethodField()
 
     endereco_resumo = serializers.SerializerMethodField()
@@ -1318,6 +1396,7 @@ class ItemOrcamentoCriacaoSerializer(
 
 
 class OrcamentoCriarSerializer(
+    CamposRestritosMixin,
     ValidacaoMotivoRascunhoMixin,
     ValidacaoUnicidadeServicoOrcamentoMixin,
     AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin,
@@ -1325,6 +1404,11 @@ class OrcamentoCriarSerializer(
     # EnderecoOrcamentoMixin,
     serializers.ModelSerializer
 ):
+    # Vale na resposta do cadastro.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente = serializers.PrimaryKeyRelatedField(
         queryset=Cliente.objects.filter(
             ativo=True
@@ -1520,12 +1604,18 @@ class ItemOrcamentoAtualizacaoSerializer(
 
 
 class OrcamentoRascunhoAtualizarSerializer(
+    CamposRestritosMixin,
     ValidacaoMotivoRascunhoMixin,
     AvancoOrcamentoDefinicaoTecnicaOuEnvioMixin,
     EnderecoOrcamentoMixin,
     SincronizacaoItensMixin,
     serializers.ModelSerializer
 ):
+    # Vale na resposta da edição do rascunho.
+    permissao_campos_restritos = PERMISSAO_VER_VALORES
+
+    campos_restritos = ("valor_total",)
+
     cliente = serializers.PrimaryKeyRelatedField(
         queryset=Cliente.objects.filter(
             ativo=True
@@ -1888,7 +1978,7 @@ class ConcluirDefinicaoTecnicaSerializer(
         if not request.user.has_perm(
             "orcamentos.definir_tecnica_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para realizar a definição técnica "
                 "do orçamento."
@@ -2103,6 +2193,29 @@ class OrcamentoAvaliacaoTecnicaSerializer(
         read_only_fields = fields
 
 
+class AcessarAvaliacaoTecnicaSerializer(
+    ValidacaoAvaliadorResponsavelMixin,
+    serializers.Serializer
+):
+    """
+    Confere, sem gravar nada, se o usuário pode abrir a tela da avaliação
+    técnica: só o avaliador responsável, com o orçamento em avaliação
+    técnica. A elegibilidade do avaliador é conferida na conclusão.
+    """
+
+    def validate(self, dados):
+        self._validar_status_avaliacao_tecnica(
+            self.instance
+        )
+
+        self._validar_avaliador_responsavel(
+            self.instance,
+            "acessar"
+        )
+
+        return dados
+
+
 class ItemAvaliacaoTecnicaSerializer(
     serializers.Serializer
 ):
@@ -2120,6 +2233,7 @@ class ItemAvaliacaoTecnicaSerializer(
 class ConcluirAvaliacaoTecnicaSerializer(
     ValidacaoClienteAtivoOrcamentoMixin,
     ValidacaoAvaliadorMixin,
+    ValidacaoAvaliadorResponsavelMixin,
     serializers.Serializer
 ):
     itens = ItemAvaliacaoTecnicaSerializer(
@@ -2127,7 +2241,7 @@ class ConcluirAvaliacaoTecnicaSerializer(
     )
 
     def validate(self, dados):
-        self._validar_status(
+        self._validar_status_avaliacao_tecnica(
             self.instance
         )
 
@@ -2135,8 +2249,17 @@ class ConcluirAvaliacaoTecnicaSerializer(
             self.instance
         )
 
+        self._validar_usuario_avaliacao()
+
         self._validar_avaliador_responsavel(
-            self.instance
+            self.instance,
+            "concluir"
+        )
+
+        # O avaliador que perdeu a elegibilidade depois da definição não
+        # conclui mais a avaliação.
+        self._validar_elegibilidade_avaliador(
+            self.instance.avaliador_responsavel
         )
 
         self._resolver_itens_avaliacao(
@@ -2146,48 +2269,19 @@ class ConcluirAvaliacaoTecnicaSerializer(
 
         return dados
 
-    def _validar_status(
-        self,
-        orcamento
+    def _validar_usuario_avaliacao(
+        self
     ):
-        if (
-            orcamento.status
-            != StatusOrcamentoEnum.AVALIACAO_TECNICA.value
-        ):
-            raise serializers.ValidationError(
-                "O orçamento não está na etapa "
-                "de avaliação técnica."
-            )
-
-    def _validar_avaliador_responsavel(
-        self,
-        orcamento
-    ):
-        avaliador = (
-            orcamento.avaliador_responsavel
-        )
-
-        if avaliador is None:
-            raise serializers.ValidationError(
-                "O orçamento não possui "
-                "avaliador responsável."
-            )
-
-        self._validar_elegibilidade_avaliador(
-            avaliador
-        )
-
         request = self.context[
             "request"
         ]
 
-        if (
-            request.user.id
-            != avaliador.usuario_id
+        if not request.user.has_perm(
+            "orcamentos.avaliar_orcamento"
         ):
-            raise serializers.ValidationError(
-                "Somente o avaliador responsável "
-                "pode concluir esta avaliação técnica."
+            raise PermissionDenied(
+                "O usuário não possui permissão "
+                "para realizar avaliações de orçamento."
             )
 
     def _resolver_itens_avaliacao(
@@ -2312,7 +2406,7 @@ class ConcluirAvaliacaoTecnicaSerializer(
             .get(pk=instance.pk)
         )
 
-        self._validar_status(
+        self._validar_status_avaliacao_tecnica(
             orcamento
         )
 
@@ -2320,8 +2414,15 @@ class ConcluirAvaliacaoTecnicaSerializer(
             orcamento
         )
 
+        self._validar_usuario_avaliacao()
+
         self._validar_avaliador_responsavel(
-            orcamento
+            orcamento,
+            "concluir"
+        )
+
+        self._validar_elegibilidade_avaliador(
+            orcamento.avaliador_responsavel
         )
 
         itens_resolvidos = (
@@ -2476,7 +2577,7 @@ class ReatribuirAvaliadorSerializer(
         if not request.user.has_perm(
             "orcamentos.reatribuir_avaliador_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para reatribuir avaliações de orçamento."
             )
@@ -2952,7 +3053,7 @@ class ConcluirPrecificacaoSerializer(
         if not request.user.has_perm(
             "orcamentos.precificar_orcamento"
         ):
-            raise serializers.ValidationError(
+            raise PermissionDenied(
                 "O usuário não possui permissão "
                 "para precificar orçamentos."
             )
@@ -3866,6 +3967,8 @@ class PreviaReativacaoLeituraSerializer(
 
     precos_alterados = serializers.BooleanField(read_only=True)
 
+    exige_precificacao = serializers.BooleanField(read_only=True)
+
     valor_total_atual = serializers.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -3900,7 +4003,8 @@ class PreviaReativacaoSerializer(
     """
     Confere se o orçamento pode ser reativado ou, se estiver reprovado,
     aprovado, e calcula a prévia, sem gravar. A permissão própria e o
-    motivo só são exigidos na confirmação.
+    motivo só são exigidos na confirmação. A prévia também informa se a
+    confirmação vai exigir a permissão de precificar, sem conferi-la.
     """
 
     def validate(self, dados):
@@ -3911,7 +4015,7 @@ class PreviaReativacaoSerializer(
                 orcamento
             )
 
-            calculo = self._calcular_aprovacao_de_reprovado(
+            calculo = calcular_aprovacao_de_reprovado(
                 orcamento
             )
 
@@ -3924,7 +4028,7 @@ class PreviaReativacaoSerializer(
                 orcamento
             )
 
-            calculo = self._calcular_reativacao(
+            calculo = calcular_reativacao(
                 orcamento
             )
 
@@ -3933,11 +4037,18 @@ class PreviaReativacaoSerializer(
                 calculo
             )
 
+        self._validar_limite_reativacao(
+            calculo
+        )
+
         self.previa = {
             **calculo,
             "id": orcamento.id,
             "status_atual": orcamento.status,
             "status_resultante": status_resultante.value,
+            "exige_precificacao": renovacao_mantem_preco_sem_respaldo(
+                calculo
+            ),
         }
 
         return dados
@@ -3960,8 +4071,16 @@ class ReativarOrcamentoSerializer(
 
         self._validar_usuario_reativacao()
 
-        self._calcular_reativacao(
+        calculo = calcular_reativacao(
             self.instance
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         return dados
@@ -3984,9 +4103,17 @@ class ReativarOrcamentoSerializer(
 
         self._validar_usuario_reativacao()
 
-        calculo = self._calcular_reativacao(
+        calculo = calcular_reativacao(
             orcamento,
             bloquear=True
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         aplicar_reativacao(
@@ -4017,8 +4144,16 @@ class AprovarOrcamentoReprovadoSerializer(
 
         self._validar_usuario_decisao()
 
-        self._calcular_aprovacao_de_reprovado(
+        calculo = calcular_aprovacao_de_reprovado(
             self.instance
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         return dados
@@ -4041,9 +4176,17 @@ class AprovarOrcamentoReprovadoSerializer(
 
         self._validar_usuario_decisao()
 
-        calculo = self._calcular_aprovacao_de_reprovado(
+        calculo = calcular_aprovacao_de_reprovado(
             orcamento,
             bloquear=True
+        )
+
+        self._validar_usuario_preco_sem_respaldo(
+            calculo
+        )
+
+        self._validar_limite_reativacao(
+            calculo
         )
 
         aplicar_aprovacao_de_reprovado(

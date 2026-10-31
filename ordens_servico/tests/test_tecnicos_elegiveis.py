@@ -4,10 +4,12 @@ from colaboradores.models import Colaborador
 from orcamentos.tests.base import (
     MENSAGEM_SEM_PERMISSAO_MODEL,
     criar_colaborador,
+    criar_colaborador_do_grupo,
     url,
 )
 
 from .base import (
+    MENSAGEM_SEM_PERMISSAO_DEFINICAO,
     OrdemServicoTestCase,
     criar_tecnico,
     permissoes_ordem_servico,
@@ -17,7 +19,7 @@ from .base import (
 class TecnicosElegiveisTests(OrdemServicoTestCase):
     def listar_tecnicos(self, usuario=None):
         return self.como(
-            usuario or self.usuario_consulta_ordem_servico
+            usuario or self.usuario_escolha_tecnico
         ).get(url("ordens-servico-tecnicos-elegiveis"))
 
     def test_campos_e_ordem_por_nome(self):
@@ -102,3 +104,52 @@ class TecnicosElegiveisTests(OrdemServicoTestCase):
                 self.assertResposta(self.listar_tecnicos(usuario), 403, {
                     "detail": MENSAGEM_SEM_PERMISSAO_MODEL
                 })
+
+    def test_sem_definir_ordem_servico_e_recusado_com_403(self):
+        # Ler as ordens de serviço não dá acesso à lista, que serve a quem
+        # escolhe o técnico.
+        self.assertResposta(
+            self.listar_tecnicos(self.usuario_consulta_ordem_servico),
+            403,
+            {"detail": MENSAGEM_SEM_PERMISSAO_DEFINICAO}
+        )
+
+    def test_perfis_dos_grupos(self):
+        # Com os grupos reais, só o gestor escolhe o técnico, e ele mesmo
+        # aparece na lista. O superusuário, sem colaborador, recebe a lista e
+        # não aparece nela.
+        tecnico_do_grupo = criar_colaborador_do_grupo(
+            "Técnico do Grupo",
+            "TECNICO"
+        )
+        atendente_do_grupo = criar_colaborador_do_grupo(
+            "Atendente do Grupo",
+            "ATENDENTE"
+        )
+        gestor_do_grupo = criar_colaborador_do_grupo(
+            "Gestor do Grupo",
+            "GESTOR"
+        )
+
+        for colaborador in (tecnico_do_grupo, atendente_do_grupo):
+            with self.subTest(colaborador.nome):
+                self.assertResposta(
+                    self.listar_tecnicos(colaborador.usuario),
+                    403,
+                    {"detail": MENSAGEM_SEM_PERMISSAO_DEFINICAO}
+                )
+
+        for usuario in (gestor_do_grupo.usuario, self.superusuario):
+            with self.subTest(usuario.username):
+                resposta = self.listar_tecnicos(usuario)
+
+                self.assertResposta(resposta, 200)
+                self.assertEqual(
+                    [tecnico["id"] for tecnico in resposta.json()],
+                    [
+                        self.gestor_executor.id,
+                        gestor_do_grupo.id,
+                        self.tecnico.id,
+                        tecnico_do_grupo.id,
+                    ]
+                )

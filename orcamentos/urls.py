@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('orcamentos/', views.OrcamentoListarCriarView.as_view(), name='orcamentos-listar-criar'),
+    path('orcamentos/avaliadores-elegiveis/', views.OrcamentoAvaliadoresElegiveisView.as_view(), name='orcamentos-avaliadores-elegiveis'),
     path('orcamentos/<int:pk>/', views.OrcamentoDetalharAtualizarRascunhoView.as_view(), name='orcamentos-detalhar-atualizar-rascunho'),
     path('orcamentos/<int:pk>/concluir-definicao-tecnica/', views.OrcamentoConcluirDefinicaoTecnicaView.as_view(), name='orcamentos-concluir-definicao-tecnica'),
     path('orcamentos/<int:pk>/avaliacao-tecnica/', views.OrcamentoAvaliacaoTecnicaView.as_view(), name='orcamentos-avaliacao-tecnica'),

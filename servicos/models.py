@@ -37,6 +37,9 @@ class Servico(models.Model):
         ordering = ["nome"]
         verbose_name = "Serviço"
         verbose_name_plural = "Serviços"
+        permissions = [
+            ("ver_precos_servico", "Pode ver os preços do catálogo de serviços"),
+        ]
 
 
     def __str__(self):

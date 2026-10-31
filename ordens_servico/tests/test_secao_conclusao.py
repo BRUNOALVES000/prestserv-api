@@ -9,6 +9,7 @@ from ..models import ConclusaoOrdemServico, OrdemServico
 from .base import (
     DESCRICAO_SOLUCAO,
     MENSAGEM_SEM_PERMISSAO_EXECUCAO,
+    ORDEM_SERVICO_NAO_ENCONTRADA,
     OrdemServicoTestCase,
     criar_tecnico,
     permissoes_ordem_servico,
@@ -388,15 +389,30 @@ class SalvarConclusaoTests(OrdemServicoTestCase):
                 self.usuario_sem_permissao,
             ):
                 with self.subTest(status=status, usuario=usuario.username):
-                    self.assertResposta(
-                        self.salvar_conclusao(
-                            ordem_servico.id,
-                            {"descricao_solucao": "Troca do disjuntor."},
-                            usuario=usuario
-                        ),
-                        400,
-                        {"non_field_errors": [MENSAGEM_STATUS]}
+                    resposta = self.salvar_conclusao(
+                        ordem_servico.id,
+                        {"descricao_solucao": "Troca do disjuntor."},
+                        usuario=usuario
                     )
+
+                    # Sem técnico, em definição ou cancelada antes da
+                    # definição, a OS fica fora do que o técnico vê.
+                    if (
+                        usuario == self.tecnico.usuario
+                        and ordem_servico.tecnico_responsavel_id is None
+                    ):
+                        self.assertResposta(
+                            resposta,
+                            404,
+                            ORDEM_SERVICO_NAO_ENCONTRADA
+                        )
+                    else:
+                        self.assertResposta(
+                            resposta,
+                            400,
+                            {"non_field_errors": [MENSAGEM_STATUS]}
+                        )
+
                     self.assertNaoMudou(ordem_servico.id, antes)
 
     def test_sem_permissao_e_recusado_com_403(self):
@@ -433,8 +449,18 @@ class SalvarConclusaoTests(OrdemServicoTestCase):
         )
         antes = self.estado(self.ordem_servico.id)
 
+        # Outro técnico nem vê a OS, que não está com ele, e recebe 404; o
+        # 403 fica para quem a vê.
+        self.assertResposta(
+            self.salvar_conclusao(
+                self.ordem_servico.id,
+                usuario=criar_tecnico("Outro Técnico").usuario
+            ),
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
+        )
+
         for usuario in (
-            criar_tecnico("Outro Técnico").usuario,
             self.gestor_executor.usuario,
             gestor.usuario,
             self.superusuario,
@@ -485,14 +511,15 @@ class SalvarConclusaoTests(OrdemServicoTestCase):
         )
         antes = self.estado(ordem_servico.id)
 
+        # O técnico anterior deixa de ver a OS.
         self.assertResposta(
             self.salvar_conclusao(
                 ordem_servico.id,
                 {"observacoes": "Texto do técnico anterior."},
                 usuario=self.tecnico.usuario
             ),
-            403,
-            {"detail": MENSAGEM_NAO_RESPONSAVEL}
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
         )
         self.assertNaoMudou(ordem_servico.id, antes)
 
@@ -571,7 +598,8 @@ class SalvarConclusaoTests(OrdemServicoTestCase):
 
     def test_ordem_servico_sem_tecnico_e_recusada_sem_erro(self):
         # Pela API, a OS em execução sempre tem técnico. Sem ele, ninguém é o
-        # técnico responsável: a resposta é 403, e não 500.
+        # técnico responsável: quem vê a OS e pode executar recebe 403, e não
+        # 500. O técnico, que não a vê, recebe 404.
         ordem_servico = self.nova_ordem_servico(
             status="EM_EXECUCAO",
             data_prevista=hoje()
@@ -580,10 +608,18 @@ class SalvarConclusaoTests(OrdemServicoTestCase):
         self.assertResposta(
             self.salvar_conclusao(
                 ordem_servico.id,
-                usuario=self.tecnico.usuario
+                usuario=self.gestor_executor.usuario
             ),
             403,
             {"detail": MENSAGEM_NAO_RESPONSAVEL}
+        )
+        self.assertResposta(
+            self.salvar_conclusao(
+                ordem_servico.id,
+                usuario=self.tecnico.usuario
+            ),
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
         )
 
     def test_ordem_servico_sem_conclusao_devolve_404(self):

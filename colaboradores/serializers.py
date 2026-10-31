@@ -4,6 +4,7 @@ from django.db import transaction
 from rest_framework import serializers
 from uteis.validacao import validacao_cpf_cnpj
 from colaboradores.emails import enviar_credenciais_colaborador
+from colaboradores.perfis import sincronizar_grupo_perfil
 from .enums import CargoAcessoEnum
 from .models import Colaborador, EnderecoColaborador
 
@@ -233,6 +234,8 @@ class ColaboradorSerializer(serializers.ModelSerializer):
 
         colaborador = Colaborador.objects.create(**dados_validados)
 
+        sincronizar_grupo_perfil(colaborador)
+
         EnderecoColaborador.objects.create(
             colaborador=colaborador,
             **endereco_dados
@@ -325,6 +328,8 @@ class ColaboradorSerializer(serializers.ModelSerializer):
             setattr(instancia, chave, valor)
         instancia.save()
 
+        sincronizar_grupo_perfil(instancia)
+
         if endereco_dados is not None:
             self._validar_campos_endereco(endereco_dados)
 
@@ -388,6 +393,22 @@ class ColaboradorReenviarCredenciaisSerializer(serializers.Serializer):
         colaborador.save()
 
         return enviar_credenciais_colaborador(colaborador)
+
+
+class ColaboradorElegivelLeituraSerializer(serializers.ModelSerializer):
+    """
+    Colaborador nas listas de elegíveis: os avaliadores do orçamento e os
+    técnicos responsáveis da ordem de serviço.
+    """
+
+    class Meta:
+        model = Colaborador
+        fields = (
+            "id",
+            "nome",
+            "cargo",
+        )
+        read_only_fields = fields
 
 
 

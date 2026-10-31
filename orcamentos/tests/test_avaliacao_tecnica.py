@@ -2,21 +2,45 @@ from datetime import timedelta
 
 from colaboradores.models import Colaborador
 
-from ..models import ItemOrcamento
+from ..models import ItemOrcamento, Orcamento
 from .base import (
     CAMPOS_AVALIACAO_TECNICA,
     CAMPOS_ITEM_AVALIACAO_TECNICA,
     MENSAGEM_CLIENTE_INATIVO,
     MENSAGEM_SEM_PERMISSAO_MODEL,
     OrcamentoAPITestCase,
+    Usuario,
+    criar_avaliador,
+    criar_colaborador_do_grupo,
     hoje,
+    permissoes_orcamento,
     url,
 )
 
 
+MENSAGEM_STATUS = "O orçamento não está na etapa de avaliação técnica."
+
+MENSAGEM_SEM_PERMISSAO_AVALIACAO = (
+    "O usuário não possui permissão para realizar avaliações de orçamento."
+)
+
+MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO = (
+    "Somente o avaliador responsável pode concluir esta avaliação técnica."
+)
+
+MENSAGEM_NAO_RESPONSAVEL_TELA = (
+    "Somente o avaliador responsável pode acessar esta avaliação técnica."
+)
+
+ORCAMENTO_NAO_ENCONTRADO = {
+    "detail": "No Orcamento matches the given query."
+}
+
+
 class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
     def ver(self, orcamento_id, usuario=None):
-        return self.como(usuario or self.usuario_consulta).get(
+        # Por padrão, pelo Carlos, o avaliador dos orçamentos das fixtures.
+        return self.como(usuario or self.usuario_avaliador).get(
             url("orcamentos-avaliacao-tecnica", orcamento_id)
         )
 
@@ -72,17 +96,16 @@ class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
             ],
         })
 
-    def test_sem_avaliador_omite_o_nome_e_nao_checa_status(self):
+    def test_fora_da_avaliacao_tecnica_e_recusado(self):
+        # Quem vê o orçamento e não é o avaliador recebe o erro de status, e
+        # não o 403: o status vem antes do avaliador responsável.
         orcamento_id = self.criar_em_definicao_tecnica()
 
-        resposta = self.ver(orcamento_id)
+        resposta = self.ver(orcamento_id, self.usuario_consulta)
 
-        self.assertResposta(resposta, 200)
-        corpo = resposta.json()
-        self.assertEqual(corpo["status"], "DEFINICAO_TECNICA")
-        self.assertIsNone(corpo["avaliador_responsavel"])
-        self.assertNotIn("avaliador_responsavel_nome", corpo)
-        self.assertIsNone(corpo["data_avaliacao"])
+        self.assertResposta(resposta, 400, {
+            "non_field_errors": [MENSAGEM_STATUS]
+        })
 
     def test_sem_view_orcamento_e_recusado(self):
         orcamento_id = self.criar_em_avaliacao_tecnica()
@@ -92,6 +115,82 @@ class VisaoAvaliacaoTecnicaTests(OrcamentoAPITestCase):
         self.assertResposta(resposta, 403, {
             "detail": MENSAGEM_SEM_PERMISSAO_MODEL
         })
+
+    def test_quem_nao_e_o_avaliador_responsavel_nao_abre_a_tela(self):
+        # Inclusive quem vê todos os orçamentos e o superusuário. O gestor e
+        # o atendente veem a avaliação pelo detalhe do orçamento.
+        orcamento_id = self.criar_em_avaliacao_tecnica()
+        gestor = criar_colaborador_do_grupo("Gestor do Grupo", "GESTOR")
+        atendente = criar_colaborador_do_grupo(
+            "Atendente do Grupo",
+            "ATENDENTE"
+        )
+
+        for usuario in (
+            gestor.usuario,
+            atendente.usuario,
+            self.superusuario,
+            self.usuario_consulta,
+            self.usuario_avaliador_gestor,
+        ):
+            with self.subTest(usuario.username):
+                self.assertResposta(
+                    self.ver(orcamento_id, usuario),
+                    403,
+                    {"detail": MENSAGEM_NAO_RESPONSAVEL_TELA}
+                )
+
+    def test_gestor_avaliador_de_si_mesmo_abre_a_tela(self):
+        # Com o grupo real, o gestor escolhe a si mesmo como avaliador.
+        gestor = criar_colaborador_do_grupo("Gestor Avaliador", "GESTOR")
+        orcamento_id = self.criar_em_definicao_tecnica()
+        self.assertResposta(
+            self.como(gestor.usuario).post(
+                url("orcamentos-concluir-definicao-tecnica", orcamento_id),
+                self.dados_definicao(orcamento_id, avaliador=gestor),
+                format="json"
+            ),
+            200
+        )
+
+        resposta = self.ver(orcamento_id, gestor.usuario)
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(resposta.json()["avaliador_responsavel"], gestor.id)
+        self.assertEqual(
+            resposta.json()["avaliador_responsavel_nome"],
+            "Gestor Avaliador"
+        )
+
+    def test_avaliador_que_ve_todos_recebe_400_depois_de_concluir(self):
+        # A Ana continua vendo o orçamento depois de concluir a avaliação,
+        # mas a tela já não abre: o status vem antes do avaliador.
+        orcamento_id = self.criar_em_definicao_tecnica()
+        self.concluir_definicao(
+            orcamento_id,
+            avaliador=self.colaborador_gestor
+        )
+        self.concluir_avaliacao(orcamento_id)
+
+        self.assertResposta(
+            self.ver(orcamento_id, self.usuario_avaliador_gestor),
+            400,
+            {"non_field_errors": [MENSAGEM_STATUS]}
+        )
+
+    def test_orcamento_sem_avaliador_e_recusado_sem_erro(self):
+        # Pela API, o orçamento em avaliação técnica sempre tem avaliador.
+        # Sem ele, ninguém é o avaliador responsável: 403, e não 500.
+        orcamento_id = self.criar_em_avaliacao_tecnica()
+        Orcamento.objects.filter(pk=orcamento_id).update(
+            avaliador_responsavel=None
+        )
+
+        self.assertResposta(
+            self.ver(orcamento_id, self.usuario_consulta),
+            403,
+            {"detail": MENSAGEM_NAO_RESPONSAVEL_TELA}
+        )
 
 
 class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
@@ -129,6 +228,11 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
         self.assertFalse(
             orcamento.itens.exclude(parecer_tecnico="").exists()
         )
+
+    def em_avaliacao_com(self, avaliador):
+        orcamento_id = self.criar_em_definicao_tecnica()
+        self.concluir_definicao(orcamento_id, avaliador=avaliador)
+        return orcamento_id
 
     def test_avaliador_responsavel_conclui(self):
         resposta = self.concluir({
@@ -172,27 +276,199 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
         self.assertTrue(detalhe["avaliacao_concluida_em"].endswith("-03:00"))
 
     def test_quem_nao_e_o_avaliador_responsavel_e_recusado(self):
-        # O superusuário passa em qualquer has_perm, mas não na
-        # checagem por objeto do avaliador responsável.
+        # Sem a permissão de avaliar, o 403 é o da permissão. A Ana pode
+        # avaliar, e o superusuário passa em qualquer has_perm, mas nenhum
+        # dos dois passa na checagem por objeto do avaliador responsável.
+        for usuario, mensagem in (
+            (self.usuario_sem_permissao, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+            (self.usuario_avaliador_gestor, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+            (self.superusuario, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+        ):
+            with self.subTest(usuario.username):
+                resposta = self.concluir(self.dados, usuario=usuario)
+
+                self.assertResposta(resposta, 403, {"detail": mensagem})
+                self.assertNaoAvancou()
+
+    def test_perfis_dos_grupos_que_nao_avaliam_o_orcamento_recebem_403(self):
+        # O atendente não pode avaliar. O gestor pode, mas não é o avaliador
+        # deste orçamento. Nada é gravado, nem no histórico.
+        atendente = criar_colaborador_do_grupo(
+            "Atendente do Grupo",
+            "ATENDENTE"
+        )
+        gestor = criar_colaborador_do_grupo("Gestor do Grupo", "GESTOR")
+        registros = self.recarregar(self.orcamento_id).historico.count()
+
+        for usuario, mensagem in (
+            (atendente.usuario, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+            (gestor.usuario, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+        ):
+            with self.subTest(usuario.username):
+                resposta = self.concluir(self.dados, usuario=usuario)
+
+                self.assertResposta(resposta, 403, {"detail": mensagem})
+                self.assertNaoAvancou()
+
+        self.assertEqual(
+            self.recarregar(self.orcamento_id).historico.count(),
+            registros
+        )
+
+    def test_status_errado_vem_antes_da_permissao(self):
+        atendente = criar_colaborador_do_grupo(
+            "Atendente do Grupo",
+            "ATENDENTE"
+        )
+
+        for situacao, orcamento_id in (
+            ("em definição técnica", self.criar_em_definicao_tecnica()),
+            ("em precificação", self.criar_em_precificacao()),
+        ):
+            status_antes = self.recarregar(orcamento_id).status
+
+            for usuario in (self.usuario_sem_permissao, atendente.usuario):
+                with self.subTest(situacao, usuario=usuario.username):
+                    resposta = self.concluir(
+                        self.dados_avaliacao(orcamento_id),
+                        usuario=usuario,
+                        orcamento_id=orcamento_id
+                    )
+
+                    self.assertResposta(resposta, 400, {
+                        "non_field_errors": [MENSAGEM_STATUS]
+                    })
+                    self.assertEqual(
+                        self.recarregar(orcamento_id).status,
+                        status_antes
+                    )
+
+    def test_cliente_inativo_vem_antes_da_permissao(self):
+        self.desativar_cliente()
+
         for usuario in (
             self.usuario_sem_permissao,
             self.usuario_avaliador_gestor,
-            self.superusuario,
         ):
             with self.subTest(usuario.username):
                 resposta = self.concluir(self.dados, usuario=usuario)
 
                 self.assertResposta(resposta, 400, {
-                    "non_field_errors": [
-                        "Somente o avaliador responsável pode concluir "
-                        "esta avaliação técnica."
-                    ]
+                    "cliente": [MENSAGEM_CLIENTE_INATIVO]
                 })
                 self.assertNaoAvancou()
+
+    def test_campo_invalido_vem_antes_do_status_e_da_permissao(self):
+        orcamento_id = self.criar_em_precificacao()
+
+        resposta = self.concluir(
+            {
+                "itens": [
+                    {
+                        "id": self.item_id(
+                            orcamento_id,
+                            self.servico_avaliacao
+                        ),
+                        "parecer_tecnico": "   ",
+                    },
+                ]
+            },
+            usuario=self.usuario_sem_permissao,
+            orcamento_id=orcamento_id
+        )
+
+        self.assertResposta(resposta, 400, {
+            "itens": [
+                {"parecer_tecnico": ["Este campo não pode estar em branco."]}
+            ]
+        })
+        self.assertEqual(
+            self.recarregar(orcamento_id).status,
+            "PRECIFICACAO"
+        )
+
+    def test_permissao_e_avaliador_responsavel_vem_antes_das_regras_do_corpo(
+        self
+    ):
+        # Com itens que a conclusão recusaria, quem não pode concluir recebe
+        # o 403, e não o erro dos itens.
+        casos = [
+            ("sem os itens por avaliação", {"itens": []}),
+            (
+                "com um item fixo",
+                {
+                    "itens": [
+                        *self.dados["itens"],
+                        {"id": self.item_fixo_id, "parecer_tecnico": "Parecer"},
+                    ]
+                },
+            ),
+        ]
+
+        for descricao, dados in casos:
+            for usuario, mensagem in (
+                (self.usuario_sem_permissao, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+                (
+                    self.usuario_avaliador_gestor,
+                    MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO
+                ),
+            ):
+                with self.subTest(descricao, usuario=usuario.username):
+                    resposta = self.concluir(dados, usuario=usuario)
+
+                    self.assertResposta(resposta, 403, {"detail": mensagem})
+                    self.assertNaoAvancou()
+
+    def test_permissao_e_avaliador_responsavel_vem_antes_da_elegibilidade(
+        self
+    ):
+        # Com o avaliador inelegível, quem não pode concluir recebe o 403, e
+        # não a mensagem da elegibilidade.
+        Colaborador.objects.filter(pk=self.colaborador_tecnico.pk).update(
+            ativo=False
+        )
+
+        for usuario, mensagem in (
+            (self.usuario_sem_permissao, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+            (self.usuario_avaliador_gestor, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+        ):
+            with self.subTest(usuario.username):
+                resposta = self.concluir(self.dados, usuario=usuario)
+
+                self.assertResposta(resposta, 403, {"detail": mensagem})
+                self.assertNaoAvancou()
+
+    def test_orcamento_sem_avaliador_e_recusado_sem_erro(self):
+        # Pela API, o orçamento em avaliação técnica sempre tem avaliador.
+        # Sem ele, ninguém é o avaliador responsável: quem vê o orçamento
+        # recebe 403, e não 500, e o Carlos, que deixa de vê-lo, recebe 404.
+        Orcamento.objects.filter(pk=self.orcamento_id).update(
+            avaliador_responsavel=None
+        )
+
+        for usuario, mensagem in (
+            (self.usuario_sem_permissao, MENSAGEM_SEM_PERMISSAO_AVALIACAO),
+            (self.usuario_avaliador_gestor, MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO),
+        ):
+            with self.subTest(usuario.username):
+                self.assertResposta(
+                    self.concluir(self.dados, usuario=usuario),
+                    403,
+                    {"detail": mensagem}
+                )
+
+        self.assertResposta(
+            self.concluir(self.dados),
+            404,
+            ORCAMENTO_NAO_ENCONTRADO
+        )
+        self.assertNaoAvancou()
 
     def test_status_errado_e_recusado(self):
         orcamento_id = self.criar_em_definicao_tecnica()
 
+        # Pela Ana, que vê todos os orçamentos. O Carlos não vê um orçamento
+        # fora da avaliação técnica e receberia 404.
         resposta = self.concluir(
             {
                 "itens": [
@@ -205,6 +481,7 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
                     },
                 ]
             },
+            usuario=self.usuario_avaliador_gestor,
             orcamento_id=orcamento_id
         )
 
@@ -239,6 +516,112 @@ class ConcluirAvaliacaoTecnicaTests(OrcamentoAPITestCase):
             "non_field_errors": ["O avaliador está inativo."]
         })
         self.assertNaoAvancou()
+
+    def test_avaliador_sem_acesso_ou_com_outro_cargo_e_recusado(self):
+        # Como o avaliador inativado, o que perde esses requisitos continua
+        # passando pela permissão e pela checagem do avaliador responsável,
+        # e é a elegibilidade que o recusa.
+        perdas = [
+            (
+                "sem acesso ao sistema",
+                {"acesso_sistema": False},
+                "O avaliador não possui acesso ao sistema.",
+            ),
+            (
+                "cargo ATENDENTE",
+                {"cargo": "ATENDENTE"},
+                "A avaliação técnica deve ser atribuída "
+                "a um Técnico ou Gestor.",
+            ),
+        ]
+
+        for descricao, campos, mensagem in perdas:
+            with self.subTest(descricao):
+                avaliador = criar_avaliador(f"Avaliador {descricao}")
+                orcamento_id = self.em_avaliacao_com(avaliador)
+                Colaborador.objects.filter(pk=avaliador.pk).update(**campos)
+
+                resposta = self.concluir(
+                    self.dados_avaliacao(orcamento_id),
+                    usuario=avaliador.usuario,
+                    orcamento_id=orcamento_id
+                )
+
+                self.assertResposta(resposta, 400, {
+                    "non_field_errors": [mensagem]
+                })
+                self.assertNaoAvancou(orcamento_id)
+
+    def test_requisitos_barrados_antes_da_elegibilidade(self):
+        # Sem usuário vinculado, ninguém é o avaliador responsável: quem vê
+        # o orçamento e pode avaliar recebe 403, e o antigo usuário do
+        # avaliador, que deixa de vê-lo, recebe 404. Com o usuário inativo ou
+        # sem a permissão de avaliar, quem faz a requisição não tem a
+        # permissão (403). Fora dos testes, o usuário inativo nem chega
+        # aqui: a autenticação recusa a requisição.
+        with self.subTest("sem usuário vinculado"):
+            avaliador = criar_avaliador("Sem Usuário")
+            orcamento_id = self.em_avaliacao_com(avaliador)
+            usuario_antigo = avaliador.usuario
+            Colaborador.objects.filter(pk=avaliador.pk).update(usuario=None)
+
+            self.assertResposta(
+                self.concluir(
+                    self.dados_avaliacao(orcamento_id),
+                    usuario=self.usuario_avaliador_gestor,
+                    orcamento_id=orcamento_id
+                ),
+                403,
+                {"detail": MENSAGEM_NAO_RESPONSAVEL_CONCLUSAO}
+            )
+            self.assertResposta(
+                self.concluir(
+                    self.dados_avaliacao(orcamento_id),
+                    usuario=usuario_antigo,
+                    orcamento_id=orcamento_id
+                ),
+                404,
+                ORCAMENTO_NAO_ENCONTRADO
+            )
+            self.assertNaoAvancou(orcamento_id)
+
+        with self.subTest("usuário inativo"):
+            avaliador = criar_avaliador("Usuário Inativo")
+            orcamento_id = self.em_avaliacao_com(avaliador)
+            Usuario.objects.filter(pk=avaliador.usuario_id).update(
+                is_active=False
+            )
+
+            self.assertResposta(
+                self.concluir(
+                    self.dados_avaliacao(orcamento_id),
+                    usuario=Usuario.objects.get(pk=avaliador.usuario_id),
+                    orcamento_id=orcamento_id
+                ),
+                403,
+                {"detail": MENSAGEM_SEM_PERMISSAO_AVALIACAO}
+            )
+            self.assertNaoAvancou(orcamento_id)
+
+        with self.subTest("sem avaliar_orcamento"):
+            avaliador = criar_avaliador("Sem Permissão")
+            orcamento_id = self.em_avaliacao_com(avaliador)
+            Usuario.objects.get(
+                pk=avaliador.usuario_id
+            ).user_permissions.remove(
+                *permissoes_orcamento("avaliar_orcamento")
+            )
+
+            self.assertResposta(
+                self.concluir(
+                    self.dados_avaliacao(orcamento_id),
+                    usuario=Usuario.objects.get(pk=avaliador.usuario_id),
+                    orcamento_id=orcamento_id
+                ),
+                403,
+                {"detail": MENSAGEM_SEM_PERMISSAO_AVALIACAO}
+            )
+            self.assertNaoAvancou(orcamento_id)
 
     def test_item_avaliacao_sem_parecer_e_recusado(self):
         orcamento_id = self.criar_orcamento([

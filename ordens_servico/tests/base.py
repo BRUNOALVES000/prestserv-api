@@ -5,6 +5,7 @@ from django.contrib.auth.models import Permission
 
 from orcamentos.models import Orcamento
 from orcamentos.tests.base import (
+    CARGOS_QUE_VEEM_TODOS,
     OrcamentoAPITestCase,
     criar_colaborador,
     criar_usuario,
@@ -34,6 +35,11 @@ MENSAGEM_SEM_PERMISSAO_PAUSA = (
     "O usuário não possui permissão para pausar ordens de serviço."
 )
 
+# A resposta de quem não vê a OS, a mesma do id inexistente.
+ORDEM_SERVICO_NAO_ENCONTRADA = {
+    "detail": "No OrdemServico matches the given query."
+}
+
 # Texto que os atalhos gravam na Conclusão quando o teste não passa outro.
 DESCRICAO_SOLUCAO = (
     "Troca do disjuntor e reaperto das conexões do quadro."
@@ -60,13 +66,20 @@ def criar_usuario_ordem_servico(
     username,
     first_name="",
     permissoes=(),
+    ver_todos=True,
     **extra
 ):
-    usuario = criar_usuario(username, first_name, **extra)
+    usuario = criar_usuario(
+        username,
+        first_name,
+        ver_todos=ver_todos,
+        **extra
+    )
 
+    # O add(), e não o set(), mantém as permissões de ver todos.
     if permissoes:
-        usuario.user_permissions.set(
-            permissoes_ordem_servico(*permissoes)
+        usuario.user_permissions.add(
+            *permissoes_ordem_servico(*permissoes)
         )
 
     return usuario
@@ -88,6 +101,7 @@ def criar_tecnico(
             if com_permissao
             else ()
         ),
+        ver_todos=cargo in CARGOS_QUE_VEEM_TODOS,
         is_active=usuario_ativo,
     )
 
@@ -107,11 +121,10 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
     def setUpTestData(cls):
         super().setUpTestData()
 
-        cls.usuario_consulta_ordem_servico = criar_usuario(
-            "consulta.os@prestserv.test", "Consulta OS"
-        )
-        cls.usuario_consulta_ordem_servico.user_permissions.set(
-            permissoes_ordem_servico("view_ordemservico")
+        cls.usuario_consulta_ordem_servico = criar_usuario_ordem_servico(
+            "consulta.os@prestserv.test",
+            "Consulta OS",
+            ["view_ordemservico"]
         )
 
         # Cada usuário tem só a permissão própria da sua ação: as ações
@@ -125,6 +138,15 @@ class OrdemServicoTestCase(OrcamentoAPITestCase):
             "cancelamento.os@prestserv.test",
             "Cancelamento OS",
             ["cancelar_ordem_servico"]
+        )
+
+        # A lista de técnicos elegíveis serve à escolha do técnico e exige
+        # view_ordemservico e definir_ordem_servico. Sem colaborador, este
+        # usuário não aparece na lista.
+        cls.usuario_escolha_tecnico = criar_usuario_ordem_servico(
+            "escolha.tecnico@prestserv.test",
+            "Escolha do técnico",
+            ["view_ordemservico", "definir_ordem_servico"]
         )
 
         # Técnicos elegíveis para a OS. Os colaboradores do orçamento

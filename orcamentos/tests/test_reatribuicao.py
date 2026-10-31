@@ -1,4 +1,3 @@
-import unittest
 from datetime import datetime, time, timedelta
 
 from ..models import ReatribuicaoAvaliadorOrcamento
@@ -11,6 +10,16 @@ from .base import (
     instante_local,
     relogio_em,
     url,
+)
+
+
+MENSAGEM_SEM_PERMISSAO = (
+    "O usuário não possui permissão para reatribuir avaliações de orçamento."
+)
+
+MENSAGEM_STATUS = (
+    "O avaliador somente pode ser reatribuído durante a etapa de avaliação "
+    "técnica."
 )
 
 
@@ -106,19 +115,95 @@ class ReatribuirAvaliadorTests(OrcamentoAPITestCase):
         self.assertEqual(registro.data_anterior, self.data_atual)
         self.assertEqual(registro.data_nova, self.data_atual)
 
-    def test_sem_permissao_e_recusado_com_400(self):
+    def test_sem_permissao_e_recusado_com_403(self):
+        resposta = self.reatribuir(
+            self.dados(),
+            usuario=self.usuario_sem_permissao
+        )
+
+        self.assertResposta(resposta, 403, {
+            "detail": (
+                "O usuário não possui permissão para reatribuir "
+                "avaliações de orçamento."
+            )
+        })
+        self.assertNaoReatribuiu()
+
+    def test_status_errado_vem_antes_da_permissao(self):
+        self.concluir_avaliacao(self.orcamento_id)
+
+        for usuario in (self.usuario_reatribuicao, self.usuario_sem_permissao):
+            with self.subTest(usuario.username):
+                resposta = self.reatribuir(self.dados(), usuario=usuario)
+
+                self.assertResposta(resposta, 400, {
+                    "non_field_errors": [MENSAGEM_STATUS]
+                })
+                self.assertNaoReatribuiu(status="PRECIFICACAO")
+
+    def test_cliente_inativo_vem_antes_da_permissao(self):
+        self.desativar_cliente()
+
         resposta = self.reatribuir(
             self.dados(),
             usuario=self.usuario_sem_permissao
         )
 
         self.assertResposta(resposta, 400, {
-            "non_field_errors": [
-                "O usuário não possui permissão para reatribuir "
-                "avaliações de orçamento."
-            ]
+            "cliente": [MENSAGEM_CLIENTE_INATIVO]
         })
         self.assertNaoReatribuiu()
+
+    def test_permissao_vem_antes_das_regras_do_corpo(self):
+        # O novo avaliador e a nova data são conferidos depois da permissão.
+        casos = [
+            (
+                "mesmo avaliador",
+                self.dados(avaliador_novo=self.colaborador_tecnico.id),
+            ),
+            (
+                "avaliador inelegível",
+                self.dados(
+                    avaliador_novo=criar_avaliador(
+                        "Atendente",
+                        cargo="ATENDENTE"
+                    ).id
+                ),
+            ),
+            (
+                "nova data anterior a hoje",
+                self.dados(
+                    nova_data_avaliacao=(
+                        hoje() - timedelta(days=1)
+                    ).isoformat()
+                ),
+            ),
+        ]
+
+        for descricao, dados in casos:
+            with self.subTest(descricao):
+                resposta = self.reatribuir(
+                    dados,
+                    usuario=self.usuario_sem_permissao
+                )
+
+                self.assertResposta(resposta, 403, {
+                    "detail": MENSAGEM_SEM_PERMISSAO
+                })
+                self.assertNaoReatribuiu()
+
+    def test_campo_invalido_vem_antes_do_status_e_da_permissao(self):
+        self.concluir_avaliacao(self.orcamento_id)
+
+        resposta = self.reatribuir(
+            self.dados(motivo="   "),
+            usuario=self.usuario_sem_permissao
+        )
+
+        self.assertResposta(resposta, 400, {
+            "motivo": ["Este campo não pode estar em branco."]
+        })
+        self.assertNaoReatribuiu(status="PRECIFICACAO")
 
     def test_status_errado_e_recusado(self):
         self.concluir_avaliacao(self.orcamento_id)
@@ -304,9 +389,6 @@ class ListarReatribuicoesTests(OrcamentoAPITestCase):
 
         self.assertResposta(resposta, 200, [])
 
-    # Divergência: as rotas de consulta exigem view_orcamento, mas esta
-    # só exige autenticação.
-    @unittest.expectedFailure
     def test_sem_view_orcamento_e_recusado(self):
         orcamento_id = self.criar_em_avaliacao_tecnica()
 

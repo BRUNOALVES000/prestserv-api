@@ -83,6 +83,15 @@ class ReativacaoTestCase(OrcamentoAPITestCase):
             ["reativar_orcamento"]
         )
 
+        # Quem também pode precificar confirma a renovação que mantém
+        # preços que não vêm do catálogo (itens por avaliação ou itens com
+        # aviso).
+        cls.usuario_reativacao_precificacao = criar_usuario(
+            "reativacao.precificacao@prestserv.test",
+            "Reativação e precificação",
+            ["reativar_orcamento", "precificar_orcamento"]
+        )
+
     def vencido(self, orcamento_id, hora=time(12, 0)):
         """Congela o relógio no dia seguinte ao fim da validade."""
         validade = self.recarregar(orcamento_id).data_validade
@@ -161,6 +170,17 @@ class ReativacaoTestCase(OrcamentoAPITestCase):
         self.concluir_precificacao(orcamento_id)
         return orcamento_id
 
+    def criar_so_com_avaliacao_a_enviar(self):
+        # Dois itens AVALIACAO de 1.000,00 e nenhum item FIXO.
+        orcamento_id = self.criar_orcamento([
+            {"servico": self.servico_avaliacao.id},
+            {"servico": self.servico_avaliacao_2.id},
+        ])
+        self.concluir_definicao(orcamento_id)
+        self.concluir_avaliacao(orcamento_id)
+        self.concluir_precificacao(orcamento_id)
+        return orcamento_id
+
     def criar_perto_do_limite(self):
         # 10 x 5.000.000,00 + 4 x 9.000.000,00 = 86.000.000,00
         servico_grande = Servico.objects.create(
@@ -205,6 +225,7 @@ class PreviaReativacaoTests(ReativacaoTestCase):
                     "status_atual": status,
                     "status_resultante": status,
                     "precos_alterados": False,
+                    "exige_precificacao": False,
                     "valor_total_atual": "240.00",
                     "valor_total_novo": "240.00",
                     "data_validade_atual": validade.isoformat(),
@@ -617,7 +638,10 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
         self.mudar_catalogo(luminaria, preco=Decimal("50.00"))
 
         with self.vencido(orcamento_id):
-            resposta = self.reativar(orcamento_id)
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(
@@ -636,6 +660,55 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
             Decimal("465.00")
         )
 
+    def test_aguardando_com_todos_os_fixos_com_aviso_continua_aguardando(self):
+        # 3 x 80,00 + 10 x 12,50 = 365,00, enviado. Os dois itens mantêm o
+        # preço, com aviso: nenhum preço muda.
+        orcamento_id = self.criar_com_dois_fixos("MANUAL")
+        self.mudar_catalogo(
+            self.servico_fixo,
+            ativo=False,
+            preco=Decimal("95.00")
+        )
+        self.mudar_catalogo(
+            self.servico_fixo_metro,
+            unidade_medida="HORA",
+            preco=Decimal("20.00")
+        )
+        antes = self.estado(orcamento_id)
+        instante = instante_local(
+            antes["data_validade"] + timedelta(days=1),
+            time(9, 30)
+        )
+
+        with relogio_em(instante):
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
+
+        self.assertResposta(resposta, 200, {
+            "id": orcamento_id,
+            "status": "AGUARDANDO_APROVACAO",
+            "detail": "Orçamento reativado com sucesso.",
+        })
+
+        # O envio da proposta continua valendo.
+        self.assertEqual(self.estado(orcamento_id), {
+            **antes,
+            "concluido_em": instante,
+            "data_validade": antes["data_validade"] + timedelta(days=11),
+            "historico": antes["historico"] + 1,
+        })
+
+        registro = HistoricoOrcamento.objects.filter(
+            orcamento_id=orcamento_id
+        ).last()
+        self.assertEqual(registro.dados["itens_atualizados"], [])
+        self.assertEqual(
+            [item["aviso"] for item in registro.dados["itens_mantidos"]],
+            ["SERVICO_INATIVO", "SERVICO_INCOMPATIVEL"]
+        )
+
     def test_item_avaliacao_mantem_valor(self):
         orcamento_id = self.criar_com_avaliacao_a_enviar()
         self.mudar_catalogo(self.servico_fixo, preco=Decimal("90.00"))
@@ -647,7 +720,10 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
         )
 
         with self.vencido(orcamento_id):
-            resposta = self.reativar(orcamento_id)
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
 
         self.assertResposta(resposta, 200)
         self.assertEqual(
@@ -662,6 +738,157 @@ class ReativarOrcamentoTests(ReativacaoTestCase):
             self.recarregar(orcamento_id).valor_total,
             Decimal("1180.00")
         )
+
+    def test_a_enviar_com_item_avaliacao_continua_a_enviar(self):
+        # 2 x 80,00 do item FIXO + 1.000,00 do item AVALIACAO, sem mudança
+        # no catálogo: os preços e o total continuam os mesmos.
+        orcamento_id = self.criar_com_avaliacao_a_enviar()
+        antes = self.estado(orcamento_id)
+        instante = instante_local(
+            antes["data_validade"] + timedelta(days=1),
+            time(9, 30)
+        )
+
+        with relogio_em(instante):
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
+
+        self.assertResposta(resposta, 200, {
+            "id": orcamento_id,
+            "status": "A_ENVIAR",
+            "detail": "Orçamento reativado com sucesso.",
+        })
+        self.assertEqual(self.estado(orcamento_id), {
+            **antes,
+            "concluido_em": instante,
+            "data_validade": antes["data_validade"] + timedelta(days=11),
+            "historico": antes["historico"] + 1,
+        })
+
+    def test_aguardando_com_item_avaliacao_e_fixos_iguais_continua_aguardando(
+        self
+    ):
+        orcamento_id = self.criar_com_avaliacao_a_enviar()
+        self.registrar_envio(orcamento_id)
+        antes = self.estado(orcamento_id)
+        instante = instante_local(
+            antes["data_validade"] + timedelta(days=1),
+            time(9, 30)
+        )
+
+        with relogio_em(instante):
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
+
+        self.assertResposta(resposta, 200, {
+            "id": orcamento_id,
+            "status": "AGUARDANDO_APROVACAO",
+            "detail": "Orçamento reativado com sucesso.",
+        })
+
+        # Nenhum preço mudou: o envio da proposta continua valendo.
+        self.assertEqual(self.estado(orcamento_id), {
+            **antes,
+            "concluido_em": instante,
+            "data_validade": antes["data_validade"] + timedelta(days=11),
+            "historico": antes["historico"] + 1,
+        })
+
+    def test_aguardando_com_item_avaliacao_e_fixo_alterado_volta_para_a_enviar(
+        self
+    ):
+        orcamento_id = self.criar_com_avaliacao_a_enviar()
+        self.registrar_envio(orcamento_id)
+        self.mudar_catalogo(self.servico_fixo, preco=Decimal("90.00"))
+        antes = self.estado(orcamento_id)
+        instante = instante_local(
+            antes["data_validade"] + timedelta(days=1),
+            time(9, 30)
+        )
+
+        with relogio_em(instante):
+            resposta = self.reativar(
+                orcamento_id,
+                usuario=self.usuario_reativacao_precificacao
+            )
+
+        self.assertResposta(resposta, 200, {
+            "id": orcamento_id,
+            "status": "A_ENVIAR",
+            "detail": "Orçamento reativado com sucesso.",
+        })
+
+        # 2 x 90,00 do item FIXO + 1.000,00 do item AVALIACAO, que mantém o
+        # valor. A proposta precisa ser reenviada, e o envio é limpo.
+        self.assertEqual(self.estado(orcamento_id), {
+            **antes,
+            "status": "A_ENVIAR",
+            "valor_total": Decimal("1180.00"),
+            "concluido_em": instante,
+            "data_validade": antes["data_validade"] + timedelta(days=11),
+            "forma_envio": "",
+            "email_envio": "",
+            "enviado_em": None,
+            "enviado_por": None,
+            "precos": [
+                (
+                    self.item_id(orcamento_id, self.servico_fixo),
+                    Decimal("90.00"),
+                ),
+                (
+                    self.item_id(orcamento_id, self.servico_avaliacao),
+                    Decimal("1000.00"),
+                ),
+            ],
+            "historico": antes["historico"] + 1,
+        })
+
+    def test_so_com_itens_avaliacao_mantem_o_status(self):
+        # Sem item FIXO, nenhum preço muda, e o status continua.
+        a_enviar = self.criar_so_com_avaliacao_a_enviar()
+        aguardando = self.criar_so_com_avaliacao_a_enviar()
+        self.registrar_envio(aguardando)
+
+        # Os dois orçamentos foram criados no mesmo dia.
+        validade = self.recarregar(a_enviar).data_validade
+        instante = instante_local(validade + timedelta(days=1), time(9, 30))
+
+        casos = [
+            ("A_ENVIAR", a_enviar),
+            ("AGUARDANDO_APROVACAO", aguardando),
+        ]
+
+        for status, orcamento_id in casos:
+            with self.subTest(status):
+                antes = self.estado(orcamento_id)
+                self.assertEqual(antes["valor_total"], Decimal("2000.00"))
+
+                with relogio_em(instante):
+                    resposta_previa = self.previa(orcamento_id)
+                    resposta = self.reativar(
+                        orcamento_id,
+                        usuario=self.usuario_reativacao_precificacao
+                    )
+
+                self.assertResposta(resposta_previa, 200)
+                previa = resposta_previa.json()
+                self.assertEqual(previa["status_resultante"], status)
+                self.assertFalse(previa["precos_alterados"])
+                self.assertEqual(previa["itens_fixos"], [])
+                self.assertEqual(len(previa["itens_avaliacao"]), 2)
+
+                self.assertResposta(resposta, 200)
+                self.assertEqual(resposta.json()["status"], status)
+                self.assertEqual(self.estado(orcamento_id), {
+                    **antes,
+                    "concluido_em": instante,
+                    "data_validade": validade + timedelta(days=11),
+                    "historico": antes["historico"] + 1,
+                })
 
     def test_precos_mudam_com_total_igual_vai_para_a_enviar(self):
         orcamento_id = self.criar_com_dois_fixos("MANUAL")
@@ -910,7 +1137,8 @@ class HistoricoReativacaoTests(ReativacaoTestCase):
         with relogio_em(instante):
             resposta = self.reativar(
                 orcamento_id,
-                motivo="  Cliente pediu para retomar  "
+                motivo="  Cliente pediu para retomar  ",
+                usuario=self.usuario_reativacao_precificacao
             )
 
         self.assertResposta(resposta, 200)
@@ -933,7 +1161,7 @@ class HistoricoReativacaoTests(ReativacaoTestCase):
                 "REATIVACAO",
                 "AGUARDANDO_APROVACAO",
                 "A_ENVIAR",
-                self.usuario_reativacao,
+                self.usuario_reativacao_precificacao,
                 "Cliente pediu para retomar",
                 instante,
             )

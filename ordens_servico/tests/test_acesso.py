@@ -55,6 +55,8 @@ class AcessoTests(OrdemServicoTestCase):
                     })
 
     def test_view_ordemservico_basta_para_as_leituras(self):
+        # O usuário de consulta também vê todas as ordens de serviço, como o
+        # gestor e o atendente.
         for nome, com_id in ROTAS:
             with self.subTest(nome):
                 resposta = self.requisitar(

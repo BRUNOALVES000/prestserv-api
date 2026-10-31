@@ -183,7 +183,8 @@ class ListaOrdensServicoTests(OrdemServicoTestCase):
             ordem_servico = self.nova_ordem_servico(**campos)
             rotulos[ordem_servico.id] = rotulo
 
-        # Sem filtro: vêm todas, de todos os status.
+        # Sem filtro por status: quem vê todas recebe todas, de todos os
+        # status.
         self.assertEqual(
             [rotulos[item["id"]] for item in self.listar_ordens_servico()],
             [

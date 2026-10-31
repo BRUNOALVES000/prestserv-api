@@ -18,7 +18,11 @@ class PermissaoPadraoGlobal(permissions.BasePermission):
             modelo = view.queryset.model._meta.model_name # Cliente
             app = view.queryset.model._meta.app_label # clientes
             metodo = request.method
-            acao = self.__obter_sufixo_acao(metodo)
+            # A view pode fixar a ação, quando o método HTTP não diz qual é.
+            acao = (
+                getattr(view, "acao_permissao", None)
+                or self.__obter_sufixo_acao(metodo)
+            )
             return f'{app}.{acao}_{modelo}'
         except AttributeError:
             return None   

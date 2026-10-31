@@ -189,6 +189,37 @@ class CriacaoOrdemServicoTests(AprovacaoReprovadoTestCase):
         self.assertEqual(resposta.status_code, 500)
         self.assertNaoAprovou(orcamento_id)
 
+    def test_falha_na_criacao_desfaz_a_aprovacao_de_reprovado(self):
+        casos = [
+            ("na validade", self.na_validade),
+            ("vencido sem preço alterado", self.vencido),
+        ]
+
+        for descricao, relogio in casos:
+            with self.subTest(descricao):
+                orcamento_id = self.criar_reprovado("MANUAL")
+                antes = self.estado(orcamento_id)
+                api = self.como(self.usuario_decisao)
+                api.raise_request_exception = False
+
+                with (
+                    relogio(orcamento_id),
+                    self.falha_no_registro_da_criacao(),
+                    self.assertLogs("django.request", "ERROR"),
+                ):
+                    resposta = api.post(
+                        url("orcamentos-aprovar-reprovado", orcamento_id),
+                        {"motivo": "Cliente voltou atrás"},
+                        format="json"
+                    )
+
+                # O orçamento continua reprovado, com a decisão, os preços,
+                # as datas e o histórico como estavam.
+                self.assertEqual(resposta.status_code, 500)
+                self.assertNadaMudou(orcamento_id, antes)
+                self.assertFalse(OrdemServico.objects.exists())
+                self.assertFalse(ConclusaoOrdemServico.objects.exists())
+
     def test_rotina_da_aprovacao_desfaz_tudo_sem_depender_de_quem_chama(self):
         # Chamada direta, fora da transação do serializer: a própria
         # rotina da aprovação desfaz a transição quando a criação falha.

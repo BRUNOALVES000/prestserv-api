@@ -9,6 +9,7 @@ from orcamentos.tests.base import hoje, instante_local, relogio_em, url
 from ..models import HistoricoOrdemServico, OrdemServico
 from .base import (
     MENSAGEM_SEM_PERMISSAO_DEFINICAO,
+    ORDEM_SERVICO_NAO_ENCONTRADA,
     OrdemServicoTestCase,
     criar_tecnico,
 )
@@ -306,7 +307,6 @@ class DefinirOrdemServicoTests(OrdemServicoTestCase):
             self.usuario_sem_permissao,
             self.usuario_consulta_ordem_servico,
             self.usuario_cancelamento_ordem_servico,
-            self.tecnico.usuario,
             self.usuario_decisao,
         ):
             with self.subTest(usuario.username):
@@ -319,5 +319,16 @@ class DefinirOrdemServicoTests(OrdemServicoTestCase):
                 self.assertResposta(resposta, 403, {
                     "detail": MENSAGEM_SEM_PERMISSAO_DEFINICAO
                 })
+
+        # O técnico não vê a OS em definição, que ainda não tem técnico.
+        self.assertResposta(
+            self.definir(
+                self.ordem_servico.id,
+                self.dados_definicao_ordem_servico(),
+                usuario=self.tecnico.usuario
+            ),
+            404,
+            ORDEM_SERVICO_NAO_ENCONTRADA
+        )
 
         self.assertNaoMudou(self.ordem_servico.id, antes)
