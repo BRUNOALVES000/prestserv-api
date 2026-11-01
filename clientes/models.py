@@ -8,6 +8,9 @@ class Cliente(models.Model):
     telefone = models.CharField(max_length=20)
     data_cadastro = models.DateTimeField(auto_now_add=True)
     ativo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['id']
     
     def __str__(self):
         return self.nome
@@ -29,6 +32,9 @@ class EnderecoCliente(models.Model):
         related_name='enderecos',
         null=False, blank=False
     )
+
+    class Meta:
+        ordering = ['id']
         
     def __str__(self):
         return f"{self.logradouro}, {self.numero} - {self.cidade}/{self.estado}"

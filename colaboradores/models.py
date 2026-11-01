@@ -29,6 +29,9 @@ class Colaborador(models.Model):
     data_cadastro = models.DateTimeField(auto_now_add=True)
     ativo = models.BooleanField(default=True)
 
+    class Meta:
+        ordering = ["id"]
+
     def __str__(self):
         return self.nome
 

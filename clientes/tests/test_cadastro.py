@@ -170,6 +170,57 @@ class CadastroClienteTests(APITestCase):
             [CHAVES_ENDERECO]
         )
 
+    def test_lista_segue_a_ordem_do_id_depois_da_edicao(self):
+        primeiro = self.cadastrar_cliente()
+        segundo = self.cadastrar_cliente()
+
+        resposta = self.editar(primeiro["id"], {"telefone": "62988881111"})
+
+        self.assertResposta(resposta, 200)
+
+        resposta = self.api.get(reverse("clientes-listar-criar"))
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(
+            [(item["id"], item["telefone"]) for item in resposta.json()],
+            [
+                (primeiro["id"], "62988881111"),
+                (segundo["id"], "62999990000"),
+            ]
+        )
+
+    def test_enderecos_seguem_a_ordem_do_id_depois_da_edicao(self):
+        cliente = self.cadastrar_cliente(
+            enderecos=[
+                dados_endereco(),
+                dados_endereco(tipo="COM", logradouro="Rua 2"),
+            ]
+        )
+        primeiro, segundo = sorted(
+            cliente["enderecos"],
+            key=lambda endereco: endereco["id"]
+        )
+
+        # O primeiro endereço é editado, com a lista enviada na ordem inversa.
+        resposta = self.editar(cliente["id"], {
+            "enderecos": [segundo, {**primeiro, "numero": "200"}],
+        })
+
+        self.assertResposta(resposta, 200)
+
+        resposta = self.api.get(
+            reverse("clientes-detalhar-atualizar", args=[cliente["id"]])
+        )
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(
+            [
+                (endereco["id"], endereco["numero"])
+                for endereco in resposta.json()["enderecos"]
+            ],
+            [(primeiro["id"], "200"), (segundo["id"], "100")]
+        )
+
     def test_cadastro_devolve_o_cliente_completo(self):
         dados = dados_cliente()
 

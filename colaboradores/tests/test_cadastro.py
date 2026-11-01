@@ -202,6 +202,27 @@ class CadastroColaboradorTests(APITestCase):
         self.assertEqual(list(detalhe), sem_username_acesso(CHAVES_DETALHE))
         self.assertIsNone(detalhe["usuario"])
 
+    def test_lista_segue_a_ordem_do_id_depois_da_edicao(self):
+        gestora = self.gestora.colaborador
+        primeiro = self.cadastrar_colaborador()
+        segundo = self.cadastrar_colaborador()
+
+        resposta = self.editar(primeiro["id"], {"telefone": "62988881111"})
+
+        self.assertResposta(resposta, 200)
+
+        resposta = self.api.get(reverse("colaboradores-listar-criar"))
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(
+            [(item["id"], item["telefone"]) for item in resposta.json()],
+            [
+                (gestora.id, gestora.telefone),
+                (primeiro["id"], "62988881111"),
+                (segundo["id"], "62988887777"),
+            ]
+        )
+
     def test_cpf_com_tamanho_errado_ou_invalido_e_recusado(self):
         for documento, mensagem in (
             ("123", MENSAGEM_TAMANHO_CPF),
