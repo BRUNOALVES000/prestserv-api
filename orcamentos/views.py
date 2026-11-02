@@ -2,6 +2,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.fields import DateTimeField
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -40,6 +41,16 @@ from .serializers import (
     obter_mensagem_inelegibilidade_avaliador,
 )
 from .visibilidade import VisibilidadeOrcamentoMixin
+
+
+def formatar_data_hora(
+    valor
+):
+    # As respostas montadas à mão usam o mesmo campo dos serializers, para
+    # a data e a hora saírem no fuso da API, como no detalhe do orçamento.
+    return DateTimeField().to_representation(
+        valor
+    )
 
 
 class OrcamentoListarCriarView(
@@ -620,7 +631,7 @@ class OrcamentoRegistrarEnvioView(
                 "email_envio": (
                     orcamento.email_envio
                 ),
-                "enviado_em": (
+                "enviado_em": formatar_data_hora(
                     orcamento.enviado_em
                 ),
                 "detail": (
@@ -673,7 +684,7 @@ class OrcamentoAprovarView(
             {
                 "id": orcamento.id,
                 "status": orcamento.status,
-                "decisao_em": orcamento.decisao_em,
+                "decisao_em": formatar_data_hora(orcamento.decisao_em),
                 "decisao_registrada_por": (
                     orcamento.decisao_registrada_por_id
                 ),
@@ -735,7 +746,7 @@ class OrcamentoReprovarView(
                     orcamento
                     .descricao_motivo_reprovacao
                 ),
-                "decisao_em": (
+                "decisao_em": formatar_data_hora(
                     orcamento.decisao_em
                 ),
                 "decisao_registrada_por": (

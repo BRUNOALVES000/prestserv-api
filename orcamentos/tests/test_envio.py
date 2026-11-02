@@ -64,12 +64,11 @@ class RegistrarEnvioTests(OrcamentoAPITestCase):
         )
         self.assertEqual(len(mail.outbox), 0)
 
-        # O mesmo instante sai em UTC ("Z") na resposta da ação e com
-        # -03:00 no detalhe.
-        self.assertTrue(corpo["enviado_em"].endswith("Z"))
+        # A resposta da ação traz a data e hora no fuso da API (-03:00), na
+        # mesma string do detalhe.
         detalhe = self.detalhe(self.orcamento_id)
-        self.assertTrue(detalhe["enviado_em"].endswith("-03:00"))
-        self.assertMesmoInstante(corpo["enviado_em"], detalhe["enviado_em"])
+        self.assertEqual(corpo["enviado_em"], detalhe["enviado_em"])
+        self.assertTrue(corpo["enviado_em"].endswith("-03:00"))
         self.assertEqual(detalhe["enviado_por"], self.usuario_envio.id)
         self.assertEqual(detalhe["enviado_por_nome"], "Envio")
         self.assertEqual(detalhe["forma_envio"], "MANUAL")
