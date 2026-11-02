@@ -1,28 +1,48 @@
 from rest_framework import serializers
-from rest_framework.validators import UniqueValidator
 from .models import Cliente, EnderecoCliente
-from uteis.validacao import validacao_cpf_cnpj
+from uteis.validacao import (
+    criar_com_documento_unico,
+    validacao_cep,
+    validacao_documento_cadastro,
+    validacao_telefone,
+)
+
+MENSAGEM_DOCUMENTO_ALTERADO = (
+    "O documento (CPF/CNPJ) não pode ser alterado após o cadastro."
+)
+MENSAGEM_DOCUMENTO_DUPLICADO = (
+    "Este número de documento (CPF/CNPJ) já está cadastrado"
+)
 
 class EnderecoClienteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
+    # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
+    cep = serializers.CharField(max_length=10)
     
     class Meta:
         model = EnderecoCliente
-        fields = '__all__'
+        # A lista explícita mantém a ordem das chaves, com o cep declarado.
+        fields = (
+            "id",
+            "tipo",
+            "logradouro",
+            "numero",
+            "complemento",
+            "bairro",
+            "cidade",
+            "estado",
+            "cep",
+            "cliente",
+        )
         read_only_fields = ('cliente',)
+
+    def validate_cep(self, valor):
+        return validacao_cep(valor)
 
 
 class ClienteSerializer(serializers.ModelSerializer):
     enderecos = EnderecoClienteSerializer(many=True)
-    documento = serializers.CharField(
-        validators=[
-            validacao_cpf_cnpj,
-            UniqueValidator(
-                queryset=Cliente.objects.all(),
-                message='Este número de documento (CPF/CNPJ) já está cadastrado'
-            )
-        ]
-    )
+    documento = serializers.CharField(max_length=20)
     
     class Meta:
         model = Cliente
@@ -38,9 +58,16 @@ class ClienteSerializer(serializers.ModelSerializer):
         '''
 
     def validate_documento(self, valor):
-        if self.instance and self.instance.documento != valor:
-            raise serializers.ValidationError("O documento (CPF/CNPJ) não pode ser alterado após o cadastro.")
-        return valor
+        return validacao_documento_cadastro(
+            valor,
+            Cliente.objects.all(),
+            self.instance,
+            MENSAGEM_DOCUMENTO_ALTERADO,
+            MENSAGEM_DOCUMENTO_DUPLICADO,
+        )
+
+    def validate_telefone(self, valor):
+        return validacao_telefone(valor)
 
     def create(self, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', [])
@@ -56,7 +83,11 @@ class ClienteSerializer(serializers.ModelSerializer):
                 "enderecos": "O cliente deve possuir pelo menos um endereço."
             })
 
-        cliente = Cliente.objects.create(**dados_validados)
+        cliente = criar_com_documento_unico(
+            Cliente,
+            dados_validados,
+            MENSAGEM_DOCUMENTO_DUPLICADO
+        )
     
         for endereco_dados in enderecos_dados:
             if not all(endereco_dados.values()):

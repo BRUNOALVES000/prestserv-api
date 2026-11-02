@@ -2,7 +2,12 @@ from unicodedata import combining, normalize
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
-from uteis.validacao import validacao_cpf_cnpj
+from uteis.validacao import (
+    criar_com_documento_unico,
+    validacao_cep,
+    validacao_documento_cadastro,
+    validacao_telefone,
+)
 from colaboradores.emails import enviar_credenciais_colaborador
 from colaboradores.perfis import sincronizar_grupo_perfil
 from .enums import CargoAcessoEnum
@@ -12,7 +17,13 @@ CARGOS_ACESSO_VALIDOS = frozenset(
     cargo.value for cargo in CargoAcessoEnum
 )
 
+MENSAGEM_CPF_ALTERADO = "O CPF não pode ser alterado após o cadastro."
+MENSAGEM_CPF_DUPLICADO = "Este CPF já está cadastrado."
+
 class EnderecoColaboradorSerializer(serializers.ModelSerializer):
+    # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
+    cep = serializers.CharField(max_length=10)
+
     class Meta:
         model = EnderecoColaborador
         fields = (
@@ -25,11 +36,14 @@ class EnderecoColaboradorSerializer(serializers.ModelSerializer):
             "estado",
         )
 
+    def validate_cep(self, valor):
+        return validacao_cep(valor)
+
 class ColaboradorSerializer(serializers.ModelSerializer):
     endereco = EnderecoColaboradorSerializer()
     username_acesso = serializers.ReadOnlyField(source="usuario.username")
 
-    documento = serializers.CharField()
+    documento = serializers.CharField(max_length=20)
 
     class Meta:
         model = Colaborador
@@ -57,26 +71,17 @@ class ColaboradorSerializer(serializers.ModelSerializer):
         )
 
     def validate_documento(self, valor):
-        documento_numerico = validacao_cpf_cnpj(valor, apenas_cpf=True)
-
-        if self.instance and self.instance.documento != documento_numerico:
-            raise serializers.ValidationError(
-                "O CPF não pode ser alterado após o cadastro."
-            )
-
-        existe_colaborador = Colaborador.objects.filter(
-            documento=documento_numerico
+        return validacao_documento_cadastro(
+            valor,
+            Colaborador.objects.all(),
+            self.instance,
+            MENSAGEM_CPF_ALTERADO,
+            MENSAGEM_CPF_DUPLICADO,
+            apenas_cpf=True,
         )
 
-        if self.instance:
-            existe_colaborador = existe_colaborador.exclude(id=self.instance.id)
-
-        if existe_colaborador.exists():
-            raise serializers.ValidationError(
-                "Este CPF já está cadastrado."
-            )
-
-        return documento_numerico
+    def validate_telefone(self, valor):
+        return validacao_telefone(valor)
 
     def validate(self, dados):
         acesso_sistema = dados.get("acesso_sistema")
@@ -232,7 +237,11 @@ class ColaboradorSerializer(serializers.ModelSerializer):
             dados_validados["usuario"] = usuario
             dados_validados["alterar_senha_pendente"] = True
 
-        colaborador = Colaborador.objects.create(**dados_validados)
+        colaborador = criar_com_documento_unico(
+            Colaborador,
+            dados_validados,
+            MENSAGEM_CPF_DUPLICADO
+        )
 
         sincronizar_grupo_perfil(colaborador)
 
