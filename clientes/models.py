@@ -1,19 +1,13 @@
 from django.db import models
 
+from uteis.modelos import PessoaBase
 
-class Cliente(models.Model):
-    nome = models.CharField(max_length=200)
-    documento = models.CharField(max_length=20, unique=True, blank=False, null=False)
-    email = models.EmailField(max_length=200, blank=True, null=True)
-    telefone = models.CharField(max_length=20)
-    data_cadastro = models.DateTimeField(auto_now_add=True)
-    ativo = models.BooleanField(default=True)
 
-    class Meta:
-        ordering = ['id']
-    
-    def __str__(self):
-        return self.nome
+class Cliente(PessoaBase):
+    """
+    Os campos vêm da PessoaBase. Os endereços, um ou mais, ficam no
+    EnderecoCliente, pela relação enderecos.
+    """
 
     
 class EnderecoCliente(models.Model):

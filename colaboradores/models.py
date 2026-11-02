@@ -1,7 +1,9 @@
 from django.conf import settings
 from django.db import models
 
-class Colaborador(models.Model):
+from uteis.modelos import PessoaBase
+
+class Colaborador(PessoaBase):
     '''
     CARGO_ACESSO = [
         ("ATENDENTE", "Atendente"),
@@ -9,10 +11,8 @@ class Colaborador(models.Model):
         ("TECNICO", "Técnico"),
     ]
     '''
-    nome = models.CharField(max_length=200)
+    # Redeclarado com 11 caracteres, porque o colaborador tem só CPF.
     documento = models.CharField(max_length=11, unique=True)
-    telefone = models.CharField(max_length=20)
-    email = models.EmailField(max_length=200, blank=True, null=True)
 
     acesso_sistema = models.BooleanField(default=False)
     alterar_senha_pendente = models.BooleanField(default=False)
@@ -25,15 +25,6 @@ class Colaborador(models.Model):
         blank=True,
         null=True,
     )
-
-    data_cadastro = models.DateTimeField(auto_now_add=True)
-    ativo = models.BooleanField(default=True)
-
-    class Meta:
-        ordering = ["id"]
-
-    def __str__(self):
-        return self.nome
 
 class EnderecoColaborador(models.Model):
     colaborador = models.OneToOneField(
