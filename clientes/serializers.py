@@ -14,6 +14,15 @@ MENSAGEM_DOCUMENTO_DUPLICADO = (
     "Este número de documento (CPF/CNPJ) já está cadastrado"
 )
 
+def _endereco_preenchido(endereco_dados):
+    # O complemento é opcional. Os demais valores enviados não podem vir
+    # vazios.
+    return all(
+        valor
+        for campo, valor in endereco_dados.items()
+        if campo != "complemento"
+    )
+
 class EnderecoClienteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
     # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
@@ -90,7 +99,7 @@ class ClienteSerializer(serializers.ModelSerializer):
         )
     
         for endereco_dados in enderecos_dados:
-            if not all(endereco_dados.values()):
+            if not _endereco_preenchido(endereco_dados):
                 raise serializers.ValidationError({
                     "enderecos": "Todos os campos do endereço são obrigatórios."
                 })
@@ -136,7 +145,7 @@ class ClienteSerializer(serializers.ModelSerializer):
                 ids_mantidos.add(endereco_instancia.id)
 
             else:
-                if not all(endereco_dados.values()):
+                if not _endereco_preenchido(endereco_dados):
                     raise serializers.ValidationError({
                         "enderecos": "Todos os campos do endereço são obrigatórios." 
                     })

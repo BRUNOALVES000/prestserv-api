@@ -15,7 +15,7 @@ class EnderecoCliente(models.Model):
     tipo = models.CharField(max_length=3, choices=TIPO_ENDERECO, default='RES')
     logradouro = models.CharField(max_length=200)
     numero = models.CharField(max_length=10)
-    complemento= models.CharField(max_length=200)
+    complemento = models.CharField(max_length=200, blank=True, null=True)
     bairro = models.CharField(max_length=100)
     cidade = models.CharField(max_length=100)
     estado = models.CharField(max_length=2)
