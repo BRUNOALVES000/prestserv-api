@@ -1771,13 +1771,15 @@ class OrcamentoRascunhoAtualizarSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente",
                 "endereco_cliente"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 
@@ -2023,12 +2025,14 @@ class ConcluirDefinicaoTecnicaSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 
@@ -2396,13 +2400,15 @@ class ConcluirAvaliacaoTecnicaSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente",
                 "avaliador_responsavel__usuario"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 
@@ -2642,13 +2648,15 @@ class ReatribuirAvaliadorSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente",
                 "avaliador_responsavel"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 
@@ -3427,12 +3435,14 @@ class ConcluirPrecificacaoSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 
@@ -3641,12 +3651,14 @@ class RegistrarEnvioSerializer(
         instance,
         validated_data
     ):
+        # Trava só a linha do orçamento: as relações lidas junto são
+        # opcionais, e o PostgreSQL não trava o lado opcional de uma junção.
         orcamento = (
             Orcamento.objects
             .select_related(
                 "cliente"
             )
-            .select_for_update()
+            .select_for_update(of=("self",))
             .get(pk=instance.pk)
         )
 

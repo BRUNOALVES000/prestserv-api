@@ -367,6 +367,43 @@ class EditarRascunhoTests(OrcamentoAPITestCase):
                 self.assertEqual(orcamento.cliente_nome, "João da Silva")
                 self.assertEqual(orcamento.cep_execucao, "76380000")
 
+    def test_avanco_com_endereco_sem_complemento_grava_o_complemento_vazio(
+        self
+    ):
+        endereco_sem_complemento = EnderecoCliente.objects.create(
+            cliente=self.cliente,
+            cep="76380000",
+            logradouro="Rua 32",
+            numero="412",
+            bairro="Setor Sul",
+            cidade="Goianésia",
+            estado="GO",
+        )
+        orcamento_id = self.criar_rascunho(
+            endereco_cliente=endereco_sem_complemento.id
+        )
+
+        # No rascunho, o resumo lê o endereço ao vivo, com o complemento nulo.
+        self.assertIsNone(
+            self.detalhe(orcamento_id)["endereco_resumo"]["complemento"]
+        )
+
+        resposta = self.editar(orcamento_id, {
+            "endereco_cliente": endereco_sem_complemento.id,
+            "itens": [{"servico": self.servico_fixo.id, "quantidade": "2"}],
+        })
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(resposta.json()["status"], "A_ENVIAR")
+        self.assertEqual(
+            self.recarregar(orcamento_id).complemento_execucao,
+            ""
+        )
+        self.assertEqual(
+            self.detalhe(orcamento_id)["complemento_execucao"],
+            ""
+        )
+
     def test_continua_incompleto_usa_o_motivo_salvo(self):
         orcamento_id = self.criar_rascunho()
 

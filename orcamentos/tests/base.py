@@ -483,12 +483,6 @@ class OrcamentoAPITestCase(APITestCase):
         if corpo is not None:
             self.assertEqual(resposta.json(), corpo)
 
-    def assertMesmoInstante(self, texto_a, texto_b):
-        self.assertEqual(
-            datetime.fromisoformat(texto_a),
-            datetime.fromisoformat(texto_b)
-        )
-
     def recarregar(self, orcamento_id):
         return Orcamento.objects.get(pk=orcamento_id)
 

@@ -80,12 +80,11 @@ class AprovarOrcamentoTests(DecisaoTestCase):
         )
         self.assertEqual(corpo["detail"], "Orçamento aprovado com sucesso.")
 
-        # O mesmo instante sai em UTC ("Z") na resposta da ação e com
-        # -03:00 no detalhe.
-        self.assertTrue(corpo["decisao_em"].endswith("Z"))
+        # A resposta da ação traz a data e hora no fuso da API (-03:00), na
+        # mesma string do detalhe.
         detalhe = self.detalhe(self.orcamento_id)
-        self.assertTrue(detalhe["decisao_em"].endswith("-03:00"))
-        self.assertMesmoInstante(corpo["decisao_em"], detalhe["decisao_em"])
+        self.assertEqual(corpo["decisao_em"], detalhe["decisao_em"])
+        self.assertTrue(corpo["decisao_em"].endswith("-03:00"))
         self.assertEqual(detalhe["decisao_registrada_por_nome"], "Decisão")
         self.assertEqual(detalhe["motivo_reprovacao"], "")
         self.assertEqual(detalhe["descricao_motivo_reprovacao"], "")
@@ -164,7 +163,6 @@ class ReprovarOrcamentoTests(DecisaoTestCase):
         self.assertResposta(resposta, 200)
         corpo = resposta.json()
         decisao_em = corpo.pop("decisao_em")
-        self.assertTrue(decisao_em.endswith("Z"))
         self.assertEqual(corpo, {
             "id": self.orcamento_id,
             "status": "REPROVADO",
@@ -175,7 +173,8 @@ class ReprovarOrcamentoTests(DecisaoTestCase):
         })
 
         detalhe = self.detalhe(self.orcamento_id)
-        self.assertMesmoInstante(decisao_em, detalhe["decisao_em"])
+        self.assertEqual(decisao_em, detalhe["decisao_em"])
+        self.assertTrue(decisao_em.endswith("-03:00"))
         self.assertEqual(detalhe["motivo_reprovacao"], "PRECO")
 
     def test_reprova_com_outro_e_descricao(self):
