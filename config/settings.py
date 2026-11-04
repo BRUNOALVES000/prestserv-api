@@ -150,6 +150,16 @@ EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD")
 
 DEFAULT_FROM_EMAIL = f"PrestServ <{EMAIL_HOST_USER}>"
 
+# Dados da empresa no cabeçalho da proposta em PDF. Todos são opcionais.
+EMPRESA_NOME = config("EMPRESA_NOME", default="")
+EMPRESA_CNPJ = config("EMPRESA_CNPJ", default="")
+EMPRESA_ENDERECO = config("EMPRESA_ENDERECO", default="")
+EMPRESA_TELEFONE = config("EMPRESA_TELEFONE", default="")
+EMPRESA_EMAIL = config("EMPRESA_EMAIL", default="")
+
+# Logo da empresa, fora do Git (a pasta media/ é ignorada).
+EMPRESA_LOGO = BASE_DIR / "media" / "empresa" / "logo.png"
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

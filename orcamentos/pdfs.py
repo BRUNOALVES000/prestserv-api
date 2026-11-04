@@ -1,18 +1,24 @@
+import logging
+import re
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from xml.sax.saxutils import escape
 
+from django.conf import settings
 from django.utils import timezone
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import (
     ParagraphStyle,
     getSampleStyleSheet,
 )
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
+    Image,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -25,12 +31,25 @@ from .enums import (
     TipoPrecoItemOrcamentoEnum,
 )
 
+logger = logging.getLogger(__name__)
+
 STATUS_PDF_DISPONIVEL = frozenset({
     StatusOrcamentoEnum.A_ENVIAR.value,
     StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value,
     StatusOrcamentoEnum.APROVADO.value,
     StatusOrcamentoEnum.REPROVADO.value,
 })
+
+# Fica no rodapé e substitui o nome da empresa quando ele não está
+# configurado.
+NOME_SISTEMA = "PrestServ"
+
+# O "CEP" seguido do número no endereço da empresa, com ou sem os
+# dois-pontos, em maiúsculas ou minúsculas.
+CEP_SEGUIDO_DO_NUMERO = re.compile(
+    r"\b(CEP:?)\s+(?=\d)",
+    re.IGNORECASE
+)
 
 
 COR_PRINCIPAL = colors.HexColor(
@@ -231,6 +250,83 @@ def _obter_descricao_exibida(
     return item.descricao_servico or ""
 
 
+def _manter_cep_junto_do_numero(
+    endereco
+):
+    # Troca os espaços entre o "CEP" e o número por um espaço não
+    # separável: quando a linha não cabe, os dois descem juntos para a
+    # linha de baixo.
+    return CEP_SEGUIDO_DO_NUMERO.sub(
+        "\\1\u00a0",
+        endereco
+    )
+
+
+def _linhas_empresa():
+    linhas = []
+
+    if settings.EMPRESA_CNPJ:
+        linhas.append(
+            "CNPJ: "
+            f"{_formatar_documento(settings.EMPRESA_CNPJ)}"
+        )
+
+    if settings.EMPRESA_ENDERECO:
+        linhas.append(
+            _manter_cep_junto_do_numero(
+                settings.EMPRESA_ENDERECO
+            )
+        )
+
+    if settings.EMPRESA_TELEFONE:
+        linhas.append(
+            "Telefone/WhatsApp: "
+            f"{_formatar_telefone(settings.EMPRESA_TELEFONE)}"
+        )
+
+    if settings.EMPRESA_EMAIL:
+        linhas.append(
+            "E-mail: "
+            f"{settings.EMPRESA_EMAIL}"
+        )
+
+    return linhas
+
+
+def _ler_logo_empresa():
+    caminho = settings.EMPRESA_LOGO
+
+    if (
+        not caminho
+        or not Path(caminho).is_file()
+    ):
+        return None
+
+    # A imagem é decodificada por inteiro aqui, como o ReportLab fará ao
+    # desenhá-la: um arquivo ilegível falha agora, e não na geração do PDF.
+    try:
+        conteudo = Path(
+            caminho
+        ).read_bytes()
+
+        ImageReader(
+            BytesIO(
+                conteudo
+            )
+        ).getRGBData()
+    except Exception:
+        logger.warning(
+            "Não foi possível ler o logo da empresa em %s; "
+            "o cabeçalho usa o nome no lugar dele.",
+            caminho,
+            exc_info=True,
+        )
+
+        return None
+
+    return conteudo
+
+
 def _desenhar_rodape(
     canvas,
     documento
@@ -249,7 +345,7 @@ def _desenhar_rodape(
     canvas.drawString(
         documento.leftMargin,
         8 * mm,
-        "PrestServ"
+        NOME_SISTEMA
     )
 
     canvas.drawRightString(
@@ -334,6 +430,11 @@ def gerar_pdf_orcamento(
             "não corresponde à soma dos itens."
         )
 
+    nome_empresa = (
+        settings.EMPRESA_NOME
+        or NOME_SISTEMA
+    )
+
     buffer = BytesIO()
 
     documento = SimpleDocTemplate(
@@ -346,7 +447,7 @@ def gerar_pdf_orcamento(
         title=(
             f"Orçamento #{orcamento.id}"
         ),
-        author="PrestServ",
+        author=nome_empresa,
     )
 
     estilos = getSampleStyleSheet()
@@ -354,10 +455,19 @@ def gerar_pdf_orcamento(
     estilo_normal = estilos["BodyText"]
 
     estilo_marca = ParagraphStyle(
-        "MarcaPrestServ",
+        "MarcaEmpresa",
         parent=estilos["Title"],
-        fontSize=20,
-        leading=24,
+        fontSize=14,
+        leading=17,
+        alignment=TA_LEFT,
+        textColor=COR_PRINCIPAL,
+    )
+
+    estilo_empresa = ParagraphStyle(
+        "DadosEmpresa",
+        parent=estilos["BodyText"],
+        fontSize=7.5,
+        leading=9.5,
         textColor=COR_PRINCIPAL,
     )
 
@@ -391,12 +501,33 @@ def gerar_pdf_orcamento(
 
     # Cabeçalho
 
+    logo = _ler_logo_empresa()
+
+    if logo is None:
+        identificacao_empresa = Paragraph(
+            f"<b>{escape(nome_empresa)}</b>",
+            estilo_marca
+        )
+    else:
+        identificacao_empresa = Image(
+            BytesIO(
+                logo
+            ),
+            width=45 * mm,
+            height=22 * mm,
+            kind="proportional",
+        )
+
     cabecalho = Table(
         [
             [
+                identificacao_empresa,
                 Paragraph(
-                    "<b>PrestServ</b>",
-                    estilo_marca
+                    "<br/>".join(
+                        escape(linha)
+                        for linha in _linhas_empresa()
+                    ),
+                    estilo_empresa
                 ),
                 Paragraph(
                     (
@@ -408,8 +539,9 @@ def gerar_pdf_orcamento(
             ]
         ],
         colWidths=[
-            100 * mm,
-            80 * mm,
+            50 * mm,
+            70 * mm,
+            60 * mm,
         ],
     )
 
