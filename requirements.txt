@@ -8,6 +8,7 @@ pillow==12.3.0
 psycopg==3.3.6
 psycopg-binary==3.3.6
 PyJWT==2.10.1
+pypdf==6.21.2
 python-decouple==3.8
 reportlab==5.0.1
 sqlparse==0.5.3

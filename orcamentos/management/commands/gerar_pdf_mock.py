@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.management.base import (
     BaseCommand,
 )
+from django.test import override_settings
 from django.utils import timezone
 
 from orcamentos.pdfs import (
@@ -32,6 +33,20 @@ class Command(BaseCommand):
         "Gera um PDF de orçamento "
         "utilizando dados mockados."
     )
+
+    def add_arguments(
+        self,
+        parser
+    ):
+        parser.add_argument(
+            "--variantes",
+            action="store_true",
+            help=(
+                "Gera também os PDFs sem o logo, sem os dados "
+                "da empresa, com as observações longas e sem as "
+                "observações."
+            ),
+        )
 
     def handle(
         self,
@@ -502,8 +517,9 @@ class Command(BaseCommand):
             ),
 
             observacoes=(
-                "Materiais não especificados "
-                "serão fornecidos pelo cliente."
+                "Os materiais não especificados nesta proposta "
+                "serão fornecidos pelo cliente.\n"
+                "Pagamento: 50% na aprovação e 50% na conclusão."
             ),
 
             valor_total=Decimal(
@@ -535,13 +551,65 @@ class Command(BaseCommand):
             ]),
         )
 
+        self._gravar_pdf(
+            orcamento,
+            "orcamento_mock.pdf"
+        )
+
+        if not options["variantes"]:
+            return
+
+        with override_settings(
+            EMPRESA_LOGO=None
+        ):
+            self._gravar_pdf(
+                orcamento,
+                "orcamento_mock_sem_logo.pdf"
+            )
+
+        with override_settings(
+            EMPRESA_NOME="",
+            EMPRESA_CNPJ="",
+            EMPRESA_ENDERECO="",
+            EMPRESA_TELEFONE="",
+            EMPRESA_EMAIL="",
+            EMPRESA_LOGO=None,
+        ):
+            self._gravar_pdf(
+                orcamento,
+                "orcamento_mock_sem_empresa.pdf"
+            )
+
+        # Observações com mais linhas do que cabem numa página.
+        orcamento.observacoes = "\n".join(
+            f"Linha {numero:02d}."
+            for numero in range(1, 81)
+        )
+
+        self._gravar_pdf(
+            orcamento,
+            "orcamento_mock_observacoes_longas.pdf"
+        )
+
+        orcamento.observacoes = ""
+
+        self._gravar_pdf(
+            orcamento,
+            "orcamento_mock_sem_observacoes.pdf"
+        )
+
+    def _gravar_pdf(
+        self,
+        orcamento,
+        nome_arquivo
+    ):
         pdf = gerar_pdf_orcamento(
             orcamento
         )
 
         caminho = (
             Path(settings.BASE_DIR)
-            / "orcamento_mock.pdf"
+            / nome_arquivo
         )
 
         caminho.write_bytes(

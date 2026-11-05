@@ -729,11 +729,33 @@ class ValidacaoFixoMixin(ValidacaoSubtotalMixin):
             })
 
 
+class ObservacoesPropostaMixin:
+    def _aplicar_observacoes(
+        self,
+        orcamento,
+        dados_validados
+    ):
+        # Sem o campo no corpo, o texto gravado continua o mesmo.
+        if "observacoes" not in dados_validados:
+            return []
+
+        orcamento.observacoes = dados_validados[
+            "observacoes"
+        ]
+
+        return ["observacoes"]
+
+
 class ConclusaoComercialOrcamentoMixin(
     CalculoValorTotalMixin,
     PrazoValidadeOrcamentoMixin
 ):
-    def _concluir_orcamento_para_envio(self, orcamento, acao):
+    def _concluir_orcamento_para_envio(
+        self,
+        orcamento,
+        acao,
+        campos_alterados=()
+    ):
         valor_total = self._calcular_valor_total(orcamento)
 
         agora = timezone.now()
@@ -755,6 +777,7 @@ class ConclusaoComercialOrcamentoMixin(
                 "data_validade",
                 "motivo_rascunho",
                 "descricao_motivo_rascunho",
+                *campos_alterados,
             ]
         )
 
@@ -1902,6 +1925,7 @@ class ConcluirDefinicaoTecnicaSerializer(
     ValidacaoClienteAtivoOrcamentoMixin,
     ValidacaoAvaliadorMixin,
     SincronizacaoItensMixin,
+    ObservacoesPropostaMixin,
     serializers.Serializer
 ):
     avaliador_responsavel = (
@@ -1918,6 +1942,12 @@ class ConcluirDefinicaoTecnicaSerializer(
 
     itens = ItemOrcamentoAtualizacaoSerializer(
         many=True
+    )
+
+    observacoes = serializers.CharField(
+        max_length=1000,
+        allow_blank=True,
+        required=False
     )
 
     def validate(self, dados):
@@ -2121,6 +2151,13 @@ class ConcluirDefinicaoTecnicaSerializer(
             data_avaliacao
         )
 
+        campos_observacoes = (
+            self._aplicar_observacoes(
+                orcamento,
+                validated_data
+            )
+        )
+
         registrar_transicao(
             orcamento,
             StatusOrcamentoEnum.AVALIACAO_TECNICA,
@@ -2129,6 +2166,7 @@ class ConcluirDefinicaoTecnicaSerializer(
             campos_alterados=[
                 "avaliador_responsavel",
                 "data_avaliacao",
+                *campos_observacoes,
             ]
         )
 
@@ -2974,6 +3012,7 @@ class ConcluirPrecificacaoSerializer(
     CriacaoItemOrcamentoMixin,
     ConclusaoComercialOrcamentoMixin,
     EnderecoOrcamentoMixin,
+    ObservacoesPropostaMixin,
     serializers.Serializer
 ):
     itens_avaliacao = ItemAvaliacaoPrecificacaoSerializer(
@@ -2982,6 +3021,12 @@ class ConcluirPrecificacaoSerializer(
 
     itens_fixos = ItemFixoPrecificacaoSerializer(
         many=True
+    )
+
+    observacoes = serializers.CharField(
+        max_length=1000,
+        allow_blank=True,
+        required=False
     )
 
     def validate(self, dados):
@@ -3510,9 +3555,17 @@ class ConcluirPrecificacaoSerializer(
             itens_fixos
         )
 
+        campos_observacoes = (
+            self._aplicar_observacoes(
+                orcamento,
+                validated_data
+            )
+        )
+
         self._concluir_orcamento_para_envio(
             orcamento,
-            AcaoHistoricoOrcamentoEnum.AVANCO
+            AcaoHistoricoOrcamentoEnum.AVANCO,
+            campos_alterados=campos_observacoes
         )
 
         return orcamento
