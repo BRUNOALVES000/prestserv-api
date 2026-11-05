@@ -316,6 +316,54 @@ class ConteudoPdfOrcamentoTests(OrcamentoAPITestCase):
         self.assertIn("TOTAL DA PROPOSTA", texto)
         self.assertNotIn("OBSERVAÇÕES", texto)
 
+    def test_observacoes_longas_continuam_na_pagina_seguinte(self):
+        linhas_texto = [f"Linha {numero:02d}." for numero in range(1, 81)]
+        observacoes = "\n".join(linhas_texto)
+
+        # O texto fica dentro do limite de 1000 caracteres, com mais linhas
+        # do que cabem numa página.
+        self.assertLessEqual(len(observacoes), 1000)
+
+        # Gravadas pela API, na conclusão da precificação.
+        orcamento_id = self.criar_proposta(observacoes=observacoes)
+
+        self.assertEqual(
+            self.recarregar(orcamento_id).observacoes,
+            observacoes
+        )
+
+        paginas = self.paginas_do_pdf(orcamento_id)
+        texto = "\n".join(paginas)
+
+        self.assertEqual(texto.count("OBSERVAÇÕES"), 1)
+
+        # Todas as linhas, cada uma uma vez, na ordem: nenhuma se perde ou se
+        # repete na quebra de página.
+        self.assertEqual(
+            [
+                linha.strip()
+                for linha in texto.splitlines()
+                if linha.strip().startswith("Linha ")
+            ],
+            linhas_texto
+        )
+
+        # O bloco começa logo depois do total e continua na página seguinte.
+        pagina_do_total = next(
+            pagina
+            for pagina in paginas
+            if "TOTAL DA PROPOSTA" in pagina
+        )
+
+        self.assertIn("Linha 01.", pagina_do_total)
+        self.assertNotIn("Linha 80.", pagina_do_total)
+
+        self.assertAceiteInteiroNaUltimaPagina(paginas, CLIENTE_ACEITE_CPF)
+        self.assertLess(
+            texto.index("Linha 80."),
+            texto.index("ACEITE DA PROPOSTA")
+        )
+
     def test_aceite_na_ultima_pagina_depois_do_total_e_das_observacoes(self):
         paginas = self.paginas_do_pdf(
             self.criar_proposta(observacoes="Material não incluso.")

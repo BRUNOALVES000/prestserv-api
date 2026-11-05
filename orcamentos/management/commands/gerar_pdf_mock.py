@@ -43,7 +43,8 @@ class Command(BaseCommand):
             action="store_true",
             help=(
                 "Gera também os PDFs sem o logo, sem os dados "
-                "da empresa e sem as observações."
+                "da empresa, com as observações longas e sem as "
+                "observações."
             ),
         )
 
@@ -578,6 +579,17 @@ class Command(BaseCommand):
                 orcamento,
                 "orcamento_mock_sem_empresa.pdf"
             )
+
+        # Observações com mais linhas do que cabem numa página.
+        orcamento.observacoes = "\n".join(
+            f"Linha {numero:02d}."
+            for numero in range(1, 81)
+        )
+
+        self._gravar_pdf(
+            orcamento,
+            "orcamento_mock_observacoes_longas.pdf"
+        )
 
         orcamento.observacoes = ""
 

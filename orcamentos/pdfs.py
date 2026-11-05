@@ -1206,6 +1206,8 @@ def gerar_pdf_orcamento(
             )
         )
 
+        # A caixa pode continuar na página seguinte: um texto com muitas
+        # linhas passaria da altura de uma página.
         tabela_observacoes = Table(
             [
                 [
@@ -1220,6 +1222,7 @@ def gerar_pdf_orcamento(
             colWidths=[
                 180 * mm
             ],
+            splitInRow=1,
         )
 
         tabela_observacoes.setStyle(
