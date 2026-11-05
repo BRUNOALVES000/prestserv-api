@@ -1,5 +1,6 @@
 import tempfile
 from datetime import time, timedelta, timezone as dt_timezone
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 
@@ -8,8 +9,9 @@ from PIL import Image
 from pypdf import PdfReader
 
 from clientes.models import Cliente, EnderecoCliente
+from servicos.models import Servico
 
-from ..models import ItemOrcamento
+from ..models import ItemOrcamento, Orcamento
 from .base import (
     OrcamentoAPITestCase,
     hoje,
@@ -43,6 +45,19 @@ LINHAS_EMPRESA = (
     "Telefone/WhatsApp: (62) 98765-4321",
     "E-mail: contato@example.com",
 )
+
+# Os textos fixos do aceite, na ordem. Entre a declaração e a data, embaixo
+# da linha da assinatura, vêm o nome e o documento do cliente. O "Data:",
+# em negrito, e a máscara, na mesma linha, são conferidos à parte.
+TEXTOS_ACEITE = (
+    "ACEITE DA PROPOSTA",
+    "Declaro estar de acordo com esta proposta.",
+    "Data:",
+    "____/____/______",
+)
+
+# O nome e o CPF do cliente dos testes do conteúdo, como o aceite os mostra.
+CLIENTE_ACEITE_CPF = "Fernanda Lopes Ribeiro — CPF 529.982.247-25"
 
 
 def ler_paginas(conteudo):
@@ -145,14 +160,36 @@ class ConteudoPdfOrcamentoTests(OrcamentoAPITestCase):
         self.concluir_proposta(orcamento_id, observacoes)
         return orcamento_id
 
-    def texto_do_pdf(self, orcamento_id):
+    def paginas_do_pdf(self, orcamento_id):
         resposta = self.como(self.usuario_consulta).get(
             url("orcamentos-pdf", orcamento_id)
         )
 
         self.assertResposta(resposta, 200)
 
-        return "\n".join(ler_paginas(resposta.content))
+        return ler_paginas(resposta.content)
+
+    def texto_do_pdf(self, orcamento_id):
+        return "\n".join(self.paginas_do_pdf(orcamento_id))
+
+    def assertAceiteInteiroNaUltimaPagina(self, paginas, cliente):
+        """
+        Os textos do aceite estão na última página, na ordem, e em nenhuma
+        outra, com o nome e o documento do cliente entre a declaração e a
+        data.
+        """
+        titulo, declaracao, data, mascara_data = TEXTOS_ACEITE
+        textos = (titulo, declaracao, cliente, data, mascara_data)
+
+        for texto in textos:
+            self.assertIn(texto, paginas[-1])
+
+            for pagina in paginas[:-1]:
+                self.assertNotIn(texto, pagina)
+
+        posicoes = [paginas[-1].index(texto) for texto in textos]
+
+        self.assertEqual(posicoes, sorted(posicoes))
 
     def test_titulo_numero_data_e_validade(self):
         # Às 22:30 do horário local, no UTC já é o dia seguinte.
@@ -264,6 +301,165 @@ class ConteudoPdfOrcamentoTests(OrcamentoAPITestCase):
 
         self.assertIn("TOTAL DA PROPOSTA", texto)
         self.assertNotIn("OBSERVAÇÕES", texto)
+
+    def test_observacoes_so_com_espacos_nao_mostram_o_bloco(self):
+        orcamento_id = self.criar_proposta()
+        espacos = "  \r\n\t \n  "
+
+        # Gravadas direto no banco, sem passar pela API, que apara os espaços.
+        Orcamento.objects.filter(pk=orcamento_id).update(observacoes=espacos)
+
+        self.assertEqual(self.recarregar(orcamento_id).observacoes, espacos)
+
+        texto = self.texto_do_pdf(orcamento_id)
+
+        self.assertIn("TOTAL DA PROPOSTA", texto)
+        self.assertNotIn("OBSERVAÇÕES", texto)
+
+    def test_aceite_na_ultima_pagina_depois_do_total_e_das_observacoes(self):
+        paginas = self.paginas_do_pdf(
+            self.criar_proposta(observacoes="Material não incluso.")
+        )
+
+        self.assertAceiteInteiroNaUltimaPagina(paginas, CLIENTE_ACEITE_CPF)
+
+        texto = "\n".join(paginas)
+
+        self.assertLess(
+            texto.index("TOTAL DA PROPOSTA"),
+            texto.index("OBSERVAÇÕES")
+        )
+        self.assertLess(
+            texto.index("Material não incluso."),
+            texto.index("ACEITE DA PROPOSTA")
+        )
+
+        # O nome do cliente vem embaixo da linha da assinatura, e o selo da
+        # assinatura digital já traz o nome de quem assina.
+        self.assertNotIn("Assinatura do cliente", texto)
+        self.assertNotIn("Nome:", texto)
+
+    def test_aceite_tambem_sem_observacoes(self):
+        paginas = self.paginas_do_pdf(self.criar_proposta())
+
+        self.assertAceiteInteiroNaUltimaPagina(paginas, CLIENTE_ACEITE_CPF)
+
+        texto = "\n".join(paginas)
+
+        self.assertNotIn("OBSERVAÇÕES", texto)
+        self.assertLess(
+            texto.index("TOTAL DA PROPOSTA"),
+            texto.index("ACEITE DA PROPOSTA")
+        )
+
+    def test_aceite_com_o_nome_e_o_cnpj_do_cliente_pelo_snapshot(self):
+        cliente = Cliente.objects.create(
+            nome="Silva & Filhos Instalações Ltda",
+            documento="11444777000161",
+            email="contato@silvaefilhos.example.com",
+            telefone="6232221100",
+        )
+        endereco = EnderecoCliente.objects.create(
+            cliente=cliente,
+            tipo="RES",
+            cep="76380000",
+            logradouro="Avenida Brasil",
+            numero="1500",
+            complemento="Sala 3",
+            bairro="Centro",
+            cidade="Goianésia",
+            estado="GO",
+        )
+
+        # Só com o item fixo, o orçamento vai direto para A_ENVIAR e copia
+        # os dados do cliente.
+        orcamento_id = self.criar_a_enviar(cliente=cliente, endereco=endereco)
+
+        # O cadastro muda depois do avanço.
+        Cliente.objects.filter(pk=cliente.pk).update(
+            nome="Nome Alterado no Cadastro"
+        )
+
+        paginas = self.paginas_do_pdf(orcamento_id)
+
+        self.assertAceiteInteiroNaUltimaPagina(
+            paginas,
+            "Silva & Filhos Instalações Ltda — CNPJ 11.444.777/0001-61"
+        )
+        self.assertNotIn("Nome Alterado no Cadastro", "\n".join(paginas))
+
+    def test_aceite_so_com_o_nome_quando_o_documento_nao_e_cpf_nem_cnpj(self):
+        orcamento_id = self.criar_proposta()
+
+        # Gravado direto no banco, sem passar pela API, que só aceita CPF e
+        # CNPJ válidos.
+        Orcamento.objects.filter(pk=orcamento_id).update(
+            cliente_documento="12345"
+        )
+
+        linhas = [
+            linha.strip()
+            for linha in self.paginas_do_pdf(orcamento_id)[-1].splitlines()
+        ]
+
+        declaracao = linhas.index("Declaro estar de acordo com esta proposta.")
+
+        self.assertEqual(linhas[declaracao + 1], "Fernanda Lopes Ribeiro")
+
+    def test_aceite_fica_inteiro_numa_so_pagina(self):
+        servicos = [
+            Servico.objects.create(
+                nome=f"Ponto de iluminação {numero:02d}",
+                tipo_preco="FIXO",
+                preco=Decimal("50.00"),
+                unidade_medida="UNIDADE",
+            )
+            for numero in range(1, 41)
+        ]
+
+        # Só com itens fixos, o orçamento vai direto para A_ENVIAR.
+        orcamento_id = self.criar_orcamento(
+            [
+                {"servico": servico.id, "quantidade": "1"}
+                for servico in servicos
+            ],
+            cliente=self.cliente_pdf,
+            endereco=self.endereco_pdf,
+        )
+
+        self.assertEqual(self.recarregar(orcamento_id).status, "A_ENVIAR")
+
+        # O aceite fica na última página, e o número dela é o total de
+        # páginas.
+        paginas_do_aceite = set()
+
+        # A cada volta, as observações ganham 6 linhas, gravadas direto no
+        # banco, e empurram o aceite para baixo. Em alguma volta, ele deixa
+        # de caber no fim da página e passa inteiro para a seguinte.
+        for quantidade_linhas in range(0, 55, 6):
+            Orcamento.objects.filter(pk=orcamento_id).update(
+                observacoes="\n".join(
+                    f"Observação {numero}."
+                    for numero in range(1, quantidade_linhas + 1)
+                )
+            )
+
+            paginas = self.paginas_do_pdf(orcamento_id)
+
+            with self.subTest(linhas=quantidade_linhas):
+                # Os itens passam da primeira página.
+                self.assertNotIn("Ponto de iluminação 40", paginas[0])
+                self.assertAceiteInteiroNaUltimaPagina(
+                    paginas, CLIENTE_ACEITE_CPF
+                )
+
+                if quantidade_linhas == 0:
+                    # Sem observações, o aceite cabe na página do total.
+                    self.assertIn("TOTAL DA PROPOSTA", paginas[-1])
+
+            paginas_do_aceite.add(len(paginas))
+
+        self.assertGreater(len(paginas_do_aceite), 1)
 
 
 @override_settings(**EMPRESA_TESTE)

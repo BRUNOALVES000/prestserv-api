@@ -9,7 +9,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import (
     ParagraphStyle,
@@ -19,6 +19,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
     Image,
+    KeepTogether,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -77,6 +78,12 @@ UNIDADES_MEDIDA_LABEL = {
     "HORA": "Hora",
     "DIA": "Dia",
     "SERVICO_COMPLETO": "Serviço completo",
+}
+
+# O tipo do documento do cliente pela quantidade de dígitos.
+TIPOS_DOCUMENTO = {
+    11: "CPF",
+    14: "CNPJ",
 }
 
 
@@ -248,6 +255,37 @@ def _obter_descricao_exibida(
         return descricao_comercial.strip()
 
     return item.descricao_servico or ""
+
+
+def _identificar_cliente(
+    orcamento
+):
+    # O nome e o documento do cliente, do snapshot do orçamento, como em
+    # "Nome — CPF 000.000.000-00". O documento que não tem o tamanho de um
+    # CPF ou de um CNPJ fica de fora.
+    documento = (
+        orcamento.cliente_documento
+        or ""
+    )
+
+    digitos = "".join(
+        caractere
+        for caractere in documento
+        if caractere.isdigit()
+    )
+
+    tipo_documento = TIPOS_DOCUMENTO.get(
+        len(digitos)
+    )
+
+    if tipo_documento is None:
+        return orcamento.cliente_nome
+
+    return (
+        f"{orcamento.cliente_nome} — "
+        f"{tipo_documento} "
+        f"{_formatar_documento(documento)}"
+    )
 
 
 def _manter_cep_junto_do_numero(
@@ -495,6 +533,22 @@ def gerar_pdf_orcamento(
         parent=estilos["BodyText"],
         fontSize=9,
         leading=11,
+    )
+
+    estilo_identificacao = ParagraphStyle(
+        "IdentificacaoCliente",
+        parent=estilos["BodyText"],
+        fontSize=8,
+        leading=10,
+        alignment=TA_CENTER,
+    )
+
+    estilo_data_aceite = ParagraphStyle(
+        "DataAceite",
+        parent=estilos["BodyText"],
+        fontSize=9,
+        leading=11,
+        alignment=TA_CENTER,
     )
 
     elementos = []
@@ -1141,7 +1195,10 @@ def gerar_pdf_orcamento(
     )
 
     # Observações
-    if orcamento.observacoes:
+    if (
+        orcamento.observacoes
+        and orcamento.observacoes.strip()
+    ):
         elementos.append(
             Paragraph(
                 "OBSERVAÇÕES",
@@ -1204,6 +1261,96 @@ def gerar_pdf_orcamento(
         elementos.append(
             tabela_observacoes
         )
+
+    # Aceite
+
+    tabela_assinatura = Table(
+        [
+            [
+                Paragraph(
+                    escape(
+                        _identificar_cliente(
+                            orcamento
+                        )
+                    ),
+                    estilo_identificacao
+                ),
+            ],
+            [
+                Paragraph(
+                    "<b>Data:</b> ____/____/______",
+                    estilo_data_aceite
+                ),
+            ],
+        ],
+        colWidths=[
+            120 * mm,
+        ],
+        hAlign="CENTER",
+    )
+
+    tabela_assinatura.setStyle(
+        TableStyle([
+            (
+                "LINEABOVE",
+                (0, 0),
+                (0, 0),
+                0.8,
+                COR_PRINCIPAL,
+            ),
+            (
+                "LEFTPADDING",
+                (0, 0),
+                (-1, -1),
+                0,
+            ),
+            (
+                "RIGHTPADDING",
+                (0, 0),
+                (-1, -1),
+                0,
+            ),
+            (
+                "TOPPADDING",
+                (0, 0),
+                (-1, 0),
+                3,
+            ),
+            (
+                "TOPPADDING",
+                (0, 1),
+                (-1, -1),
+                16,
+            ),
+            (
+                "BOTTOMPADDING",
+                (0, 0),
+                (-1, -1),
+                2,
+            ),
+        ])
+    )
+
+    # O aceite não se divide entre páginas: se não couber, vai inteiro
+    # para a seguinte.
+    elementos.append(
+        KeepTogether([
+            Paragraph(
+                "ACEITE DA PROPOSTA",
+                estilo_secao
+            ),
+            Paragraph(
+                "Declaro estar de acordo com esta proposta.",
+                estilo_normal
+            ),
+            # Espaço livre para o selo da assinatura digital do gov.br.
+            Spacer(
+                1,
+                25 * mm
+            ),
+            tabela_assinatura,
+        ])
+    )
 
     # Geração do PDF
 
