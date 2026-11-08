@@ -313,12 +313,21 @@ MATRIZ_ORDENS_SERVICO = (
     ),
 )
 
+# O Início é de todo usuário logado, com o conteúdo pelas permissões.
+MATRIZ_RELATORIOS = (
+    Linha(
+        "inicio-painel", "get",
+        None, (401, 200, 200, 200, 200)
+    ),
+)
+
 MATRIZES = (
     MATRIZ_CLIENTES,
     MATRIZ_COLABORADORES,
     MATRIZ_SERVICOS,
     MATRIZ_ORCAMENTOS,
     MATRIZ_ORDENS_SERVICO,
+    MATRIZ_RELATORIOS,
 )
 
 # As rotas de autenticação, públicas, chamadas sem token no teste próprio.
@@ -832,6 +841,9 @@ class MatrizPermissoesTests(OrdemServicoTestCase):
 
     def test_matriz_de_ordens_de_servico(self):
         self.conferir_matriz(MATRIZ_ORDENS_SERVICO)
+
+    def test_matriz_do_inicio_e_dos_relatorios(self):
+        self.conferir_matriz(MATRIZ_RELATORIOS)
 
     def test_listas_e_valores_por_perfil(self):
         orcamento_do_tecnico = self.em_avaliacao_com(self.tecnico_do_grupo)

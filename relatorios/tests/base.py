@@ -1,0 +1,138 @@
+from contextlib import nullcontext
+from datetime import date, time
+
+from orcamentos.tests.base import (
+    criar_colaborador_do_grupo,
+    instante_local,
+    relogio_em,
+    url,
+)
+from ordens_servico.tests.base import OrdemServicoTestCase
+
+
+# O dia de "hoje" da maioria dos testes, no meio do mês.
+HOJE = date(2026, 11, 18)
+
+
+def chaves_com_texto(dados, texto):
+    """As chaves, em qualquer nível da resposta, que contêm o texto."""
+    if isinstance(dados, dict):
+        return {
+            chave
+            for chave, valor in dados.items()
+            if texto in chave
+        } | {
+            chave
+            for valor in dados.values()
+            for chave in chaves_com_texto(valor, texto)
+        }
+
+    if isinstance(dados, list):
+        return {
+            chave
+            for valor in dados
+            for chave in chaves_com_texto(valor, texto)
+        }
+
+    return set()
+
+
+class RelatoriosTestCase(OrdemServicoTestCase):
+    """
+    Atalhos para criar orçamentos e ordens de serviço em instantes fixos,
+    sempre pelo fluxo da API, e para ler o Início e os relatórios.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+
+        cls.gestor_do_grupo = criar_colaborador_do_grupo(
+            "Gestor do Painel",
+            "GESTOR"
+        )
+        cls.atendente_do_grupo = criar_colaborador_do_grupo(
+            "Atendente do Painel",
+            "ATENDENTE"
+        )
+        cls.tecnico_do_grupo = criar_colaborador_do_grupo(
+            "Técnico do Painel",
+            "TECNICO"
+        )
+
+    # Relógio
+
+    def em(self, dia, hora=time(12, 0)):
+        """Congela o relógio numa hora local do dia."""
+        return relogio_em(instante_local(dia, hora))
+
+    # Leituras
+
+    def obter(self, nome, usuario=None, parametros=None, instante=None):
+        relogio = (
+            relogio_em(instante)
+            if instante is not None
+            else nullcontext()
+        )
+
+        with relogio:
+            return self.como(usuario).get(url(nome), parametros or {})
+
+    def inicio(self, usuario=None, dia=HOJE, hora=time(12, 0)):
+        resposta = self.obter(
+            "inicio-painel",
+            usuario or self.gestor_do_grupo.usuario,
+            instante=instante_local(dia, hora)
+        )
+
+        self.assertResposta(resposta, 200)
+
+        return resposta.json()
+
+    # Orçamentos criados pelo fluxo, com o relógio no instante dado
+
+    def a_enviar_em(self, dia, hora=time(12, 0), quantidade="3"):
+        with self.em(dia, hora):
+            return self.criar_a_enviar(quantidade)
+
+    def aguardando_em(self, dia, hora=time(12, 0), quantidade="3"):
+        with self.em(dia, hora):
+            orcamento_id = self.criar_a_enviar(quantidade)
+            self.registrar_envio(orcamento_id)
+
+        return orcamento_id
+
+    def aprovado_em(self, dia, hora=time(12, 0), quantidade="3"):
+        # 3 x 80,00 = 240,00 por padrão, concluído, enviado e aprovado no
+        # mesmo instante.
+        orcamento_id = self.aguardando_em(dia, hora, quantidade)
+
+        with self.em(dia, hora):
+            self.aprovar(orcamento_id)
+
+        return orcamento_id
+
+    def reprovado_em(
+        self,
+        dia,
+        hora=time(12, 0),
+        quantidade="3",
+        motivo="PRECO",
+        descricao=""
+    ):
+        orcamento_id = self.aguardando_em(dia, hora, quantidade)
+
+        with self.em(dia, hora):
+            self.reprovar(orcamento_id, motivo, descricao)
+
+        return orcamento_id
+
+    def aprovar_reprovado_em(self, orcamento_id, dia, hora=time(12, 0)):
+        with self.em(dia, hora):
+            resposta = self.como(self.usuario_decisao).post(
+                url("orcamentos-aprovar-reprovado", orcamento_id),
+                {"motivo": "Cliente voltou atrás"},
+                format="json"
+            )
+
+        self.assertResposta(resposta, 200)
