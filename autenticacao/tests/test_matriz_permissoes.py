@@ -328,6 +328,10 @@ MATRIZ_RELATORIOS = (
         "relatorios-ordens-servico", "get",
         None, (401, 200, 403, 403, 200)
     ),
+    Linha(
+        "relatorios-servicos", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
 )
 
 MATRIZES = (

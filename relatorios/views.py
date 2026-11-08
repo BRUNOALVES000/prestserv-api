@@ -1,4 +1,5 @@
 from collections import defaultdict
+from decimal import Decimal
 
 from django.db.models.functions import TruncDate
 from django.utils import timezone
@@ -9,7 +10,7 @@ from rest_framework.views import APIView
 
 from colaboradores.models import Colaborador
 from orcamentos.enums import StatusOrcamentoEnum
-from orcamentos.models import Orcamento
+from orcamentos.models import ItemOrcamento, Orcamento
 from orcamentos.visibilidade import filtrar_orcamentos_visiveis
 from ordens_servico.enums import StatusOrdemServicoEnum
 from ordens_servico.models import OrdemServico
@@ -40,12 +41,15 @@ from .permissoes import PermissaoVerRelatorios
 from .serializers import (
     FiltroRelatorioOrcamentosSerializer,
     FiltroRelatorioOrdensServicoSerializer,
+    FiltroRelatorioServicosSerializer,
     InicioGeralLeituraSerializer,
     InicioTecnicoLeituraSerializer,
     RelatorioOrcamentosAnaliticoLeituraSerializer,
     RelatorioOrcamentosSinteticoLeituraSerializer,
     RelatorioOrdensServicoAnaliticoLeituraSerializer,
     RelatorioOrdensServicoSinteticoLeituraSerializer,
+    RelatorioServicosAnaliticoLeituraSerializer,
+    RelatorioServicosSinteticoLeituraSerializer,
 )
 
 
@@ -602,6 +606,151 @@ class RelatorioOrdensServicoView(
                 request.user,
                 filtros,
                 timezone.localdate()
+            ),
+            context={"request": request}
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+def itens_do_relatorio_servicos(usuario, filtros):
+    """
+    Os itens dos orçamentos visíveis aprovados no período, pela data da
+    aprovação, restritos ao serviço do filtro.
+    """
+    inicio, fim = intervalo(filtros["data_inicio"], filtros["data_fim"])
+
+    aprovados = orcamentos_visiveis(usuario).filter(
+        status=StatusOrcamentoEnum.APROVADO.value,
+        decisao_em__gte=inicio,
+        decisao_em__lt=fim,
+    )
+
+    itens = (
+        ItemOrcamento.objects
+        .filter(orcamento__in=aprovados)
+        .select_related(
+            "servico",
+            "orcamento",
+        )
+    )
+
+    if filtros.get("servico") is not None:
+        itens = itens.filter(servico_id=filtros["servico"])
+
+    return itens
+
+
+def valor_do_item(item):
+    # O subtotal, com o arredondamento do item. Sem preço, conta zero.
+    return item.subtotal or Decimal("0.00")
+
+
+def montar_relatorio_servicos(usuario, filtros):
+    itens = list(itens_do_relatorio_servicos(usuario, filtros))
+
+    dados = {
+        "modo": filtros["modo"],
+        "periodo": eco_do_periodo(filtros),
+        "filtros": {
+            "servico": filtros.get("servico"),
+        },
+    }
+
+    if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value:
+        # O nome é o atual do catálogo, para a linha bater com o ranking.
+        itens.sort(
+            key=lambda item: (
+                item.servico.nome,
+                item.orcamento.decisao_em,
+                item.orcamento_id,
+            )
+        )
+
+        dados["itens"] = [
+            {
+                "servico": item.servico_id,
+                "servico_nome": item.servico.nome,
+                "orcamento": item.orcamento_id,
+                "cliente_nome": item.orcamento.cliente_nome,
+                "decisao_em": item.orcamento.decisao_em,
+                "quantidade": item.quantidade,
+                "unidade_medida": item.unidade_medida,
+                "valor": item.subtotal,
+            }
+            for item in itens
+        ]
+
+        return dados
+
+    # A soma é feita sobre os subtotais, como no total do orçamento.
+    por_servico = {}
+
+    for item in itens:
+        linha = por_servico.setdefault(item.servico_id, {
+            "servico": item.servico_id,
+            "servico_nome": item.servico.nome,
+            "quantidade_itens": 0,
+            "valor_total": Decimal("0.00"),
+        })
+
+        linha["quantidade_itens"] += 1
+        linha["valor_total"] += valor_do_item(item)
+
+    # A quantidade de itens decide; o valor não entra na ordem.
+    servicos = sorted(
+        por_servico.values(),
+        key=lambda linha: (
+            -linha["quantidade_itens"],
+            linha["servico_nome"],
+            linha["servico"],
+        )
+    )
+
+    return {
+        **dados,
+        "servicos": servicos,
+        "totais": {
+            "quantidade_itens": len(itens),
+            "valor_total": sum(
+                (valor_do_item(item) for item in itens),
+                Decimal("0.00")
+            ),
+        },
+    }
+
+
+class RelatorioServicosView(
+    APIView
+):
+    # A permissão vem antes da validação dos filtros.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoVerRelatorios,
+    )
+
+    def get(
+        self,
+        request
+    ):
+        filtros = ler_filtros(
+            request,
+            FiltroRelatorioServicosSerializer
+        )
+
+        classe_serializer = (
+            RelatorioServicosAnaliticoLeituraSerializer
+            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
+            else RelatorioServicosSinteticoLeituraSerializer
+        )
+
+        serializer = classe_serializer(
+            montar_relatorio_servicos(
+                request.user,
+                filtros
             ),
             context={"request": request}
         )

@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from colaboradores.models import Colaborador
 from ordens_servico.enums import StatusOrdemServicoEnum
+from servicos.models import Servico
 from uteis.serializadores import CamposRestritosMixin
 
 from .enums import ModoRelatorioEnum, StatusRelatorioOrcamentoEnum
@@ -14,6 +15,8 @@ PERMISSAO_VALORES = "orcamentos.ver_valores_orcamento"
 MENSAGEM_DATA_INVALIDA = "Informe uma data válida, no formato AAAA-MM-DD."
 
 MENSAGEM_TECNICO_NAO_ENCONTRADO = "Técnico não encontrado."
+
+MENSAGEM_SERVICO_NAO_ENCONTRADO = "Serviço não encontrado."
 
 
 # Entrada: os filtros, lidos dos parâmetros da URL. Um parâmetro vazio vale
@@ -104,6 +107,25 @@ class FiltroRelatorioOrdensServicoSerializer(FiltroRelatorioSerializer):
         if not Colaborador.objects.filter(pk=valor).exists():
             raise serializers.ValidationError(
                 MENSAGEM_TECNICO_NAO_ENCONTRADO
+            )
+
+        return valor
+
+
+class FiltroRelatorioServicosSerializer(FiltroRelatorioSerializer):
+    # Qualquer serviço do catálogo, inclusive inativo.
+    servico = serializers.IntegerField(
+        required=False,
+        error_messages={
+            "invalid": MENSAGEM_SERVICO_NAO_ENCONTRADO,
+            "max_string_length": MENSAGEM_SERVICO_NAO_ENCONTRADO,
+        }
+    )
+
+    def validate_servico(self, valor):
+        if not Servico.objects.filter(pk=valor).exists():
+            raise serializers.ValidationError(
+                MENSAGEM_SERVICO_NAO_ENCONTRADO
             )
 
         return valor
@@ -321,3 +343,88 @@ class RelatorioOrdensServicoAnaliticoLeituraSerializer(
     periodo = PeriodoLeituraSerializer()
     filtros = FiltrosOrdensServicoLeituraSerializer()
     ordens_servico = LinhaOrdemServicoLeituraSerializer(many=True)
+
+
+# Saída: relatório de serviços mais orçados
+
+class FiltrosServicosLeituraSerializer(serializers.Serializer):
+    servico = serializers.IntegerField(allow_null=True)
+
+
+class TotaisServicosLeituraSerializer(
+    CamposRestritosMixin,
+    serializers.Serializer
+):
+    permissao_campos_restritos = PERMISSAO_VALORES
+
+    campos_restritos = (
+        "valor_total",
+    )
+
+    quantidade_itens = serializers.IntegerField()
+    valor_total = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2
+    )
+
+
+class LinhaServicoLeituraSerializer(
+    CamposRestritosMixin,
+    serializers.Serializer
+):
+    permissao_campos_restritos = PERMISSAO_VALORES
+
+    campos_restritos = (
+        "valor_total",
+    )
+
+    servico = serializers.IntegerField()
+    servico_nome = serializers.CharField()
+    quantidade_itens = serializers.IntegerField()
+    valor_total = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2
+    )
+
+
+class RelatorioServicosSinteticoLeituraSerializer(serializers.Serializer):
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosServicosLeituraSerializer()
+    servicos = LinhaServicoLeituraSerializer(many=True)
+    totais = TotaisServicosLeituraSerializer()
+
+
+class LinhaItemServicoLeituraSerializer(
+    CamposRestritosMixin,
+    serializers.Serializer
+):
+    permissao_campos_restritos = PERMISSAO_VALORES
+
+    campos_restritos = (
+        "valor",
+    )
+
+    servico = serializers.IntegerField()
+    servico_nome = serializers.CharField()
+    orcamento = serializers.IntegerField()
+    cliente_nome = serializers.CharField()
+    decisao_em = serializers.DateTimeField()
+    quantidade = serializers.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        allow_null=True
+    )
+    unidade_medida = serializers.CharField(allow_null=True)
+    valor = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        allow_null=True
+    )
+
+
+class RelatorioServicosAnaliticoLeituraSerializer(serializers.Serializer):
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosServicosLeituraSerializer()
+    itens = LinhaItemServicoLeituraSerializer(many=True)
