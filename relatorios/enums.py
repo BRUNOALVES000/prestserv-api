@@ -14,3 +14,8 @@ class StatusRelatorioOrcamentoEnum(Enum):
 class PainelInicioEnum(Enum):
     GERAL = "GERAL"
     TECNICO = "TECNICO"
+
+
+class TipoItemAtencaoEnum(Enum):
+    ORCAMENTO = "ORCAMENTO"
+    ORDEM_SERVICO = "ORDEM_SERVICO"

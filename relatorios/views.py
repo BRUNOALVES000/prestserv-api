@@ -1,3 +1,4 @@
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -7,13 +8,23 @@ from rest_framework.views import APIView
 from orcamentos.enums import StatusOrcamentoEnum
 from orcamentos.models import Orcamento
 from orcamentos.visibilidade import filtrar_orcamentos_visiveis
+from ordens_servico.models import OrdemServico
+from ordens_servico.visibilidade import filtrar_ordens_servico_visiveis
 
 from .consultas import (
+    STATUS_OS_EM_ABERTO,
+    contar_atrasadas,
     contar_decisoes_por_mes,
+    contar_ordens_servico_por_status,
     contar_por_situacao,
+    filtro_atrasada,
     resumir_decisoes,
 )
-from .enums import PainelInicioEnum, StatusRelatorioOrcamentoEnum
+from .enums import (
+    PainelInicioEnum,
+    StatusRelatorioOrcamentoEnum,
+    TipoItemAtencaoEnum,
+)
 from .periodo import intervalo, mes_de, ultimos_meses
 from .serializers import (
     InicioGeralLeituraSerializer,
@@ -34,12 +45,117 @@ ETAPAS_ORCAMENTO = (
 
 VENCIDO = StatusRelatorioOrcamentoEnum.VENCIDO.value
 
+# O técnico não vê as ordens de serviço em definição.
+STATUS_OS_EM_ABERTO_TECNICO = STATUS_OS_EM_ABERTO[1:]
+
+# Quantidade máxima de itens na lista dos que precisam de atenção.
+LIMITE_ATENCAO = 5
+
+# No empate dos dias, a ordem de serviço vem antes do orçamento.
+ORDEM_DO_TIPO_NA_ATENCAO = {
+    TipoItemAtencaoEnum.ORDEM_SERVICO.value: 0,
+    TipoItemAtencaoEnum.ORCAMENTO.value: 1,
+}
+
 
 def orcamentos_visiveis(usuario):
     return filtrar_orcamentos_visiveis(
         Orcamento.objects.all(),
         usuario
     )
+
+
+def ordens_servico_visiveis(usuario):
+    return filtrar_ordens_servico_visiveis(
+        OrdemServico.objects.all(),
+        usuario
+    )
+
+
+def montar_ordens_servico(usuario, hoje, status_em_aberto):
+    ordens_servico = ordens_servico_visiveis(usuario)
+
+    return {
+        "em_aberto_por_status": contar_ordens_servico_por_status(
+            ordens_servico,
+            status_em_aberto
+        ),
+        "atrasadas": contar_atrasadas(ordens_servico, hoje),
+    }
+
+
+def itens_atencao_orcamentos(usuario, hoje):
+    # Os aguardando aprovação, vencidos ou não, pela data local do envio:
+    # os que esperam há mais tempo primeiro.
+    orcamentos = (
+        orcamentos_visiveis(usuario)
+        .filter(
+            status=StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value,
+            enviado_em__isnull=False,
+        )
+        .annotate(data_envio=TruncDate("enviado_em"))
+        .order_by("data_envio", "id")
+        [:LIMITE_ATENCAO]
+    )
+
+    return [
+        {
+            "tipo": TipoItemAtencaoEnum.ORCAMENTO.value,
+            "id": orcamento.id,
+            "cliente_nome": orcamento.cliente_nome,
+            "data_referencia": orcamento.data_envio,
+            "dias": (hoje - orcamento.data_envio).days,
+        }
+        for orcamento in orcamentos
+    ]
+
+
+def itens_atencao_ordens_servico(usuario, hoje):
+    # As atrasadas, pela data prevista: as de maior atraso primeiro.
+    ordens_servico = (
+        ordens_servico_visiveis(usuario)
+        .filter(filtro_atrasada(hoje))
+        .select_related("orcamento")
+        .order_by("data_prevista", "id")
+        [:LIMITE_ATENCAO]
+    )
+
+    return [
+        {
+            "tipo": TipoItemAtencaoEnum.ORDEM_SERVICO.value,
+            "id": ordem_servico.id,
+            "cliente_nome": ordem_servico.orcamento.cliente_nome,
+            "data_referencia": ordem_servico.data_prevista,
+            "dias": (hoje - ordem_servico.data_prevista).days,
+        }
+        for ordem_servico in ordens_servico
+    ]
+
+
+def montar_atencao(usuario, hoje):
+    """
+    Até 5 itens, entre os orçamentos aguardando aprovação há mais tempo e
+    as ordens de serviço atrasadas, cada tipo só para quem pode vê-lo. A
+    ordem é pelos dias, do maior para o menor; no empate, a ordem de
+    serviço vem antes do orçamento, e depois vale o id.
+    """
+    itens = []
+
+    if usuario.has_perm("orcamentos.view_orcamento"):
+        itens += itens_atencao_orcamentos(usuario, hoje)
+
+    if usuario.has_perm("ordens_servico.view_ordemservico"):
+        itens += itens_atencao_ordens_servico(usuario, hoje)
+
+    itens.sort(
+        key=lambda item: (
+            -item["dias"],
+            ORDEM_DO_TIPO_NA_ATENCAO[item["tipo"]],
+            item["id"],
+        )
+    )
+
+    return itens[:LIMITE_ATENCAO]
 
 
 def montar_orcamentos_geral(usuario, hoje):
@@ -85,6 +201,15 @@ def montar_inicio_geral(usuario, hoje):
     if usuario.has_perm("orcamentos.view_orcamento"):
         dados["orcamentos"] = montar_orcamentos_geral(usuario, hoje)
 
+    if usuario.has_perm("ordens_servico.view_ordemservico"):
+        dados["ordens_servico"] = montar_ordens_servico(
+            usuario,
+            hoje,
+            STATUS_OS_EM_ABERTO
+        )
+
+    dados["atencao"] = montar_atencao(usuario, hoje)
+
     return dados
 
 
@@ -104,6 +229,14 @@ def montar_inicio_tecnico(usuario, hoje):
                 .count()
             ),
         }
+
+    # A base também traz só as ordens de serviço dele, fora da definição.
+    if usuario.has_perm("ordens_servico.view_ordemservico"):
+        dados["ordens_servico"] = montar_ordens_servico(
+            usuario,
+            hoje,
+            STATUS_OS_EM_ABERTO_TECNICO
+        )
 
     return dados
 

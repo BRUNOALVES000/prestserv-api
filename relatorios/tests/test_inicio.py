@@ -1,6 +1,7 @@
 from datetime import date, time, timedelta
 
 from orcamentos.tests.base import criar_usuario, url
+from ordens_servico.tests.base import permissoes_ordem_servico
 
 from .base import HOJE, RelatoriosTestCase, chaves_com_texto
 
@@ -53,6 +54,26 @@ def serie(meses=MESES_ATE_NOVEMBRO, **decisoes):
     return linhas
 
 
+STATUS_EM_ABERTO = (
+    "DEFINICAO",
+    "AGUARDANDO_EXECUCAO",
+    "EM_EXECUCAO",
+    "PAUSADA",
+)
+
+
+def em_aberto(**quantidades):
+    return [
+        {"status": status, "quantidade": quantidades.get(status, 0)}
+        for status in STATUS_EM_ABERTO
+    ]
+
+
+def em_aberto_tecnico(**quantidades):
+    # O técnico não vê as OS em definição.
+    return em_aberto(**quantidades)[1:]
+
+
 def decisoes(aprovados=0, valor_aprovado="0.00", reprovados=0, taxa=None):
     return {
         "aprovados": aprovados,
@@ -81,6 +102,17 @@ class InicioPerfisTests(RelatoriosTestCase):
             with self.subTest(usuario=usuario.username):
                 dados = self.inicio(usuario)
 
+                self.assertEqual(
+                    set(dados),
+                    {
+                        "painel",
+                        "hoje",
+                        "mes",
+                        "orcamentos",
+                        "ordens_servico",
+                        "atencao",
+                    }
+                )
                 self.assertEqual(dados["painel"], "GERAL")
                 self.assertEqual(dados["hoje"], "2026-11-18")
                 self.assertEqual(
@@ -105,6 +137,10 @@ class InicioPerfisTests(RelatoriosTestCase):
             "painel": "TECNICO",
             "hoje": "2026-11-18",
             "orcamentos": {"avaliacoes_pendentes": 0},
+            "ordens_servico": {
+                "em_aberto_por_status": em_aberto_tecnico(),
+                "atrasadas": 0,
+            },
         })
         self.assertEqual(chaves_com_texto(dados, "valor"), set())
 
@@ -396,3 +432,255 @@ class InicioValoresEBlocosTests(RelatoriosTestCase):
             "painel": "TECNICO",
             "hoje": "2026-11-18",
         })
+
+
+def item_atencao(tipo, pk, data_referencia, dias, cliente="João da Silva"):
+    return {
+        "tipo": tipo,
+        "id": pk,
+        "cliente_nome": cliente,
+        "data_referencia": data_referencia,
+        "dias": dias,
+    }
+
+
+class InicioOrdensServicoTests(RelatoriosTestCase):
+    def test_em_aberto_conta_os_quatro_status_e_deixa_de_fora_as_encerradas(
+        self
+    ):
+        for status in (
+            "DEFINICAO",
+            "AGUARDANDO_EXECUCAO",
+            "AGUARDANDO_EXECUCAO",
+            "EM_EXECUCAO",
+            "PAUSADA",
+            "CONCLUIDA",
+            "CANCELADA",
+        ):
+            self.os_em(status)
+
+        self.assertEqual(self.inicio()["ordens_servico"], {
+            "em_aberto_por_status": em_aberto(
+                DEFINICAO=1,
+                AGUARDANDO_EXECUCAO=2,
+                EM_EXECUCAO=1,
+                PAUSADA=1,
+            ),
+            "atrasadas": 0,
+        })
+
+    def test_data_prevista_de_ontem_esta_atrasada_e_a_de_hoje_nao(self):
+        ontem = HOJE - timedelta(days=1)
+
+        self.os_em("AGUARDANDO_EXECUCAO", ontem, data=ontem)
+        self.os_em("EM_EXECUCAO", ontem, data=HOJE)
+        self.os_em("PAUSADA", ontem, data=ontem)
+
+        for hora in (time(12, 0), time(23, 30)):
+            with self.subTest(hora=hora):
+                self.assertEqual(
+                    self.inicio(hora=hora)["ordens_servico"]["atrasadas"],
+                    2
+                )
+
+    def test_concluida_e_cancelada_com_a_data_passada_nao_estao_atrasadas(
+        self
+    ):
+        dia = HOJE - timedelta(days=5)
+
+        self.os_em("CONCLUIDA", dia, data=dia)
+        cancelada = self.os_em("AGUARDANDO_EXECUCAO", dia, data=dia)
+
+        with self.em(dia):
+            self.assertResposta(self.cancelar(cancelada.id), 200)
+
+        self.assertEqual(self.inicio()["ordens_servico"], {
+            "em_aberto_por_status": em_aberto(),
+            "atrasadas": 0,
+        })
+
+    def test_os_em_definicao_nunca_esta_atrasada(self):
+        self.os_em("DEFINICAO", HOJE - timedelta(days=30))
+
+        self.assertEqual(self.inicio()["ordens_servico"], {
+            "em_aberto_por_status": em_aberto(DEFINICAO=1),
+            "atrasadas": 0,
+        })
+
+
+class InicioOrdensServicoTecnicoTests(RelatoriosTestCase):
+    def test_tecnico_conta_so_as_os_dele_sem_a_definicao(self):
+        tecnico = self.tecnico_do_grupo
+        ontem = HOJE - timedelta(days=1)
+
+        self.os_em("AGUARDANDO_EXECUCAO", tecnico=tecnico)
+        self.os_em("AGUARDANDO_EXECUCAO", ontem, tecnico=tecnico, data=ontem)
+        self.os_em("EM_EXECUCAO", tecnico=tecnico)
+        self.os_em("PAUSADA", tecnico=tecnico)
+        self.os_em("CONCLUIDA", tecnico=tecnico)
+
+        # A OS de outro técnico e a OS em definição ficam fora.
+        self.os_em("EM_EXECUCAO", ontem, tecnico=self.tecnico, data=ontem)
+        self.os_em("DEFINICAO")
+
+        dados = self.inicio(tecnico.usuario)
+
+        self.assertEqual(dados["ordens_servico"], {
+            "em_aberto_por_status": em_aberto_tecnico(
+                AGUARDANDO_EXECUCAO=2,
+                EM_EXECUCAO=1,
+                PAUSADA=1,
+            ),
+            "atrasadas": 1,
+        })
+        self.assertNotIn("atencao", dados)
+
+    def test_tecnico_substituido_na_redefinicao_deixa_de_contar_a_os(self):
+        ordem_servico = self.os_em(
+            "AGUARDANDO_EXECUCAO",
+            tecnico=self.tecnico_do_grupo
+        )
+
+        with self.em(HOJE):
+            self.assertResposta(
+                self.redefinir(ordem_servico.id, {
+                    "descricao": "Troca de técnico.",
+                    "tecnico_responsavel": self.tecnico.id,
+                }),
+                200
+            )
+
+        self.assertEqual(
+            self.inicio(self.tecnico_do_grupo.usuario)["ordens_servico"],
+            {"em_aberto_por_status": em_aberto_tecnico(), "atrasadas": 0}
+        )
+
+
+class InicioAtencaoTests(RelatoriosTestCase):
+    def test_entra_o_aguardando_aprovacao_vencido_e_nao_o_a_enviar(self):
+        vencido = self.aguardando_em(date(2026, 11, 1))
+        self.a_enviar_em(date(2026, 11, 1))
+        recente = self.aguardando_em(date(2026, 11, 15))
+
+        self.assertEqual(self.inicio()["atencao"], [
+            item_atencao("ORCAMENTO", vencido, "2026-11-01", 17),
+            item_atencao("ORCAMENTO", recente, "2026-11-15", 3),
+        ])
+
+    def test_ordem_pelos_dias_com_a_os_antes_no_empate_e_depois_o_id(self):
+        tres_dias = HOJE - timedelta(days=3)
+        cinco_dias = HOJE - timedelta(days=5)
+
+        orcamento_1 = self.aguardando_em(tres_dias, time(18, 0))
+        orcamento_2 = self.aguardando_em(tres_dias, time(9, 0))
+        os_tres_dias = self.os_do_cliente_em(
+            "EM_EXECUCAO",
+            tres_dias,
+            data=tres_dias
+        )
+        os_cinco_dias = self.os_do_cliente_em(
+            "AGUARDANDO_EXECUCAO",
+            cinco_dias,
+            data=cinco_dias
+        )
+
+        # Os orçamentos das OS já foram aprovados e não entram.
+        self.assertEqual(self.inicio()["atencao"], [
+            item_atencao("ORDEM_SERVICO", os_cinco_dias.id, "2026-11-13", 5),
+            item_atencao("ORDEM_SERVICO", os_tres_dias.id, "2026-11-15", 3),
+            item_atencao("ORCAMENTO", orcamento_1, "2026-11-15", 3),
+            item_atencao("ORCAMENTO", orcamento_2, "2026-11-15", 3),
+        ])
+
+    def test_traz_no_maximo_cinco_itens(self):
+        orcamentos = [
+            self.aguardando_em(HOJE - timedelta(days=dias))
+            for dias in (1, 3, 5, 7)
+        ]
+        ordens_servico = [
+            self.os_do_cliente_em(
+                "AGUARDANDO_EXECUCAO",
+                HOJE - timedelta(days=dias),
+                data=HOJE - timedelta(days=dias)
+            )
+            for dias in (2, 4, 6)
+        ]
+
+        self.assertEqual(
+            [(item["tipo"], item["id"]) for item in self.inicio()["atencao"]],
+            [
+                ("ORCAMENTO", orcamentos[3]),
+                ("ORDEM_SERVICO", ordens_servico[2].id),
+                ("ORCAMENTO", orcamentos[2]),
+                ("ORDEM_SERVICO", ordens_servico[1].id),
+                ("ORCAMENTO", orcamentos[1]),
+            ]
+        )
+
+    def test_envio_as_23_59_locais_conta_pela_data_local(self):
+        # No UTC, 23:59 de 10/11 já é 11/11.
+        orcamento_id = self.aguardando_em(date(2026, 11, 10), time(23, 59))
+
+        self.assertEqual(self.inicio()["atencao"], [
+            item_atencao("ORCAMENTO", orcamento_id, "2026-11-10", 8),
+        ])
+
+    def test_sem_itens_a_lista_vem_vazia(self):
+        self.a_enviar_em(HOJE)
+        self.os_em("AGUARDANDO_EXECUCAO")
+
+        self.assertEqual(self.inicio()["atencao"], [])
+
+
+class InicioBlocosDasOrdensServicoTests(RelatoriosTestCase):
+    def preparar_um_item_de_cada(self):
+        dia = HOJE - timedelta(days=2)
+
+        orcamento_id = self.aguardando_em(dia)
+        ordem_servico = self.os_do_cliente_em(
+            "AGUARDANDO_EXECUCAO",
+            dia,
+            data=dia
+        )
+
+        return orcamento_id, ordem_servico.id
+
+    def test_sem_ver_as_os_nao_recebe_o_bloco_nem_as_os_da_atencao(self):
+        orcamento_id, _ = self.preparar_um_item_de_cada()
+        usuario = criar_usuario(
+            "sem.os@prestserv.test",
+            permissoes=(
+                "view_orcamento",
+                "ver_todos_orcamentos",
+                "ver_valores_orcamento",
+            ),
+            ver_todos=False
+        )
+
+        dados = self.inicio(usuario)
+
+        self.assertNotIn("ordens_servico", dados)
+        self.assertEqual(dados["atencao"], [
+            item_atencao("ORCAMENTO", orcamento_id, "2026-11-16", 2),
+        ])
+
+    def test_sem_ver_os_orcamentos_a_atencao_traz_so_as_os(self):
+        _, ordem_servico_id = self.preparar_um_item_de_cada()
+        usuario = criar_usuario(
+            "so.os@prestserv.test",
+            permissoes=("ver_todos_orcamentos",),
+            ver_todos=False
+        )
+        usuario.user_permissions.add(
+            *permissoes_ordem_servico(
+                "view_ordemservico",
+                "ver_todas_ordens_servico"
+            )
+        )
+
+        dados = self.inicio(usuario)
+
+        self.assertNotIn("orcamentos", dados)
+        self.assertEqual(dados["atencao"], [
+            item_atencao("ORDEM_SERVICO", ordem_servico_id, "2026-11-16", 2),
+        ])

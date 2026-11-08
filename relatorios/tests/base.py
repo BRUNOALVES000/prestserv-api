@@ -127,6 +127,61 @@ class RelatoriosTestCase(OrdemServicoTestCase):
 
         return orcamento_id
 
+    # Ordens de serviço criadas pelo fluxo, com o relógio no dia dado
+
+    def os_em(self, status, dia=HOJE, hora=time(12, 0), **definicao):
+        """
+        OS levada até o status no dia, sobre um orçamento criado direto no
+        banco. A definição aceita o técnico e a data prevista.
+        """
+        with self.em(dia, hora):
+            return self.ordem_servico_em(status, **definicao)
+
+    def os_do_cliente_em(
+        self,
+        status,
+        dia=HOJE,
+        hora=time(12, 0),
+        **definicao
+    ):
+        """
+        OS nascida da aprovação de um orçamento do cliente padrão, levada
+        até o status no dia.
+        """
+        with self.em(dia, hora):
+            ordem_servico = self.criar_ordem_servico_pela_aprovacao()
+
+            if status == "DEFINICAO":
+                return ordem_servico
+
+            self.assertResposta(
+                self.definir(
+                    ordem_servico.id,
+                    self.dados_definicao_ordem_servico(**definicao)
+                ),
+                200
+            )
+
+            if status in ("EM_EXECUCAO", "PAUSADA", "CONCLUIDA"):
+                self.assertResposta(self.iniciar(ordem_servico.id), 200)
+
+            if status == "PAUSADA":
+                self.assertResposta(self.pausar(ordem_servico.id), 200)
+
+            if status == "CONCLUIDA":
+                self.assertResposta(
+                    self.salvar_conclusao(ordem_servico.id),
+                    200
+                )
+                self.assertResposta(self.concluir(ordem_servico.id), 200)
+
+            if status == "CANCELADA":
+                self.assertResposta(self.cancelar(ordem_servico.id), 200)
+
+        ordem_servico.refresh_from_db()
+
+        return ordem_servico
+
     def aprovar_reprovado_em(self, orcamento_id, dia, hora=time(12, 0)):
         with self.em(dia, hora):
             resposta = self.como(self.usuario_decisao).post(

@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db.models import Case, CharField, Count, F, Q, Sum, Value, When
 
 from orcamentos.enums import StatusOrcamentoEnum
+from ordens_servico.enums import StatusOrdemServicoEnum
 
 from .enums import StatusRelatorioOrcamentoEnum
 from .periodo import intervalo
@@ -22,6 +23,14 @@ REPROVADO = StatusOrcamentoEnum.REPROVADO.value
 STATUS_QUE_VENCEM = (
     StatusOrcamentoEnum.A_ENVIAR.value,
     StatusOrcamentoEnum.AGUARDANDO_APROVACAO.value,
+)
+
+# Status da ordem de serviço em aberto, na ordem do fluxo.
+STATUS_OS_EM_ABERTO = (
+    StatusOrdemServicoEnum.DEFINICAO.value,
+    StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO.value,
+    StatusOrdemServicoEnum.EM_EXECUCAO.value,
+    StatusOrdemServicoEnum.PAUSADA.value,
 )
 
 
@@ -149,3 +158,41 @@ def contar_decisoes_por_mes(queryset, meses):
         }
         for indice, (primeiro_dia, _) in enumerate(meses)
     ]
+
+
+def filtro_atrasada(hoje):
+    """
+    A ordem de serviço atrasada: em aberto, com a data prevista anterior a
+    hoje. No dia da data prevista, ainda não está atrasada; a OS em
+    definição, sem data prevista, nunca está.
+    """
+    return Q(
+        status__in=STATUS_OS_EM_ABERTO,
+        data_prevista__lt=hoje,
+    )
+
+
+def contar_ordens_servico_por_status(queryset, status):
+    """
+    A quantidade de ordens de serviço em cada status, na ordem dada, com os
+    status sem ordem de serviço em zero.
+    """
+    contagens = dict(
+        queryset
+        .order_by()
+        .values("status")
+        .annotate(quantidade=Count("id"))
+        .values_list("status", "quantidade")
+    )
+
+    return [
+        {
+            "status": valor,
+            "quantidade": contagens.get(valor, 0),
+        }
+        for valor in status
+    ]
+
+
+def contar_atrasadas(queryset, hoje):
+    return queryset.filter(filtro_atrasada(hoje)).count()

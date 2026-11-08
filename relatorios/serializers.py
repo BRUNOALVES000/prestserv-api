@@ -56,6 +56,19 @@ class InicioOrcamentosGeralLeituraSerializer(serializers.Serializer):
     decisoes_por_mes = DecisoesPorMesLeituraSerializer(many=True)
 
 
+class InicioOrdensServicoLeituraSerializer(serializers.Serializer):
+    em_aberto_por_status = ContagemStatusLeituraSerializer(many=True)
+    atrasadas = serializers.IntegerField()
+
+
+class ItemAtencaoLeituraSerializer(serializers.Serializer):
+    tipo = serializers.CharField()
+    id = serializers.IntegerField()
+    cliente_nome = serializers.CharField()
+    data_referencia = serializers.DateField()
+    dias = serializers.IntegerField()
+
+
 class InicioGeralLeituraSerializer(serializers.Serializer):
     # Os blocos só vêm para quem tem a permissão de ver o módulo: sem a
     # chave nos dados, o campo não sai na resposta.
@@ -63,6 +76,8 @@ class InicioGeralLeituraSerializer(serializers.Serializer):
     hoje = serializers.DateField()
     mes = PeriodoLeituraSerializer()
     orcamentos = InicioOrcamentosGeralLeituraSerializer(required=False)
+    ordens_servico = InicioOrdensServicoLeituraSerializer(required=False)
+    atencao = ItemAtencaoLeituraSerializer(many=True)
 
 
 class InicioOrcamentosTecnicoLeituraSerializer(serializers.Serializer):
@@ -73,3 +88,4 @@ class InicioTecnicoLeituraSerializer(serializers.Serializer):
     painel = serializers.CharField()
     hoje = serializers.DateField()
     orcamentos = InicioOrcamentosTecnicoLeituraSerializer(required=False)
+    ordens_servico = InicioOrdensServicoLeituraSerializer(required=False)
