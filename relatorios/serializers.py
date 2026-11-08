@@ -1,6 +1,8 @@
 from django.utils import timezone
 from rest_framework import serializers
 
+from colaboradores.models import Colaborador
+from ordens_servico.enums import StatusOrdemServicoEnum
 from uteis.serializadores import CamposRestritosMixin
 
 from .enums import ModoRelatorioEnum, StatusRelatorioOrcamentoEnum
@@ -10,6 +12,8 @@ from .periodo import mes_de
 PERMISSAO_VALORES = "orcamentos.ver_valores_orcamento"
 
 MENSAGEM_DATA_INVALIDA = "Informe uma data válida, no formato AAAA-MM-DD."
+
+MENSAGEM_TECNICO_NAO_ENCONTRADO = "Técnico não encontrado."
 
 
 # Entrada: os filtros, lidos dos parâmetros da URL. Um parâmetro vazio vale
@@ -76,6 +80,33 @@ class FiltroRelatorioOrcamentosSerializer(FiltroRelatorioSerializer):
         ],
         required=False
     )
+
+
+class FiltroRelatorioOrdensServicoSerializer(FiltroRelatorioSerializer):
+    # O técnico responsável atual da OS: qualquer colaborador, inclusive
+    # inativo.
+    tecnico = serializers.IntegerField(
+        required=False,
+        error_messages={
+            "invalid": MENSAGEM_TECNICO_NAO_ENCONTRADO,
+            "max_string_length": MENSAGEM_TECNICO_NAO_ENCONTRADO,
+        }
+    )
+    status = serializers.ChoiceField(
+        choices=[
+            (item.value, item.value)
+            for item in StatusOrdemServicoEnum
+        ],
+        required=False
+    )
+
+    def validate_tecnico(self, valor):
+        if not Colaborador.objects.filter(pk=valor).exists():
+            raise serializers.ValidationError(
+                MENSAGEM_TECNICO_NAO_ENCONTRADO
+            )
+
+        return valor
 
 
 # Saída: partes comuns
@@ -231,3 +262,62 @@ class RelatorioOrcamentosAnaliticoLeituraSerializer(serializers.Serializer):
     periodo = PeriodoLeituraSerializer()
     filtros = FiltrosOrcamentosLeituraSerializer()
     orcamentos = LinhaOrcamentoLeituraSerializer(many=True)
+
+
+# Saída: relatório de ordens de serviço por técnico, sem valores, como toda
+# rota da ordem de serviço
+
+class FiltrosOrdensServicoLeituraSerializer(serializers.Serializer):
+    tecnico = serializers.IntegerField(allow_null=True)
+    status = serializers.CharField(allow_null=True)
+
+
+class TotaisOrdensServicoLeituraSerializer(serializers.Serializer):
+    concluidas = serializers.IntegerField()
+    em_aberto = serializers.IntegerField()
+    atrasadas = serializers.IntegerField()
+    canceladas = serializers.IntegerField()
+    tempo_efetivo_medio_segundos = serializers.IntegerField(allow_null=True)
+
+
+class LinhaTecnicoLeituraSerializer(serializers.Serializer):
+    tecnico_responsavel = serializers.IntegerField(allow_null=True)
+    tecnico_responsavel_nome = serializers.CharField(allow_null=True)
+    concluidas = serializers.IntegerField()
+    em_aberto = serializers.IntegerField()
+    atrasadas = serializers.IntegerField()
+    canceladas = serializers.IntegerField()
+    tempo_efetivo_medio_segundos = serializers.IntegerField(allow_null=True)
+
+
+class RelatorioOrdensServicoSinteticoLeituraSerializer(
+    serializers.Serializer
+):
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosOrdensServicoLeituraSerializer()
+    tecnicos = LinhaTecnicoLeituraSerializer(many=True)
+    totais = TotaisOrdensServicoLeituraSerializer()
+
+
+class LinhaOrdemServicoLeituraSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    orcamento = serializers.IntegerField()
+    cliente_nome = serializers.CharField()
+    tecnico_responsavel = serializers.IntegerField(allow_null=True)
+    tecnico_responsavel_nome = serializers.CharField(allow_null=True)
+    status = serializers.CharField()
+    criado_em = serializers.DateTimeField()
+    data_prevista = serializers.DateField(allow_null=True)
+    concluido_em = serializers.DateTimeField(allow_null=True)
+    tempo_efetivo_segundos = serializers.IntegerField()
+    atrasada = serializers.BooleanField()
+
+
+class RelatorioOrdensServicoAnaliticoLeituraSerializer(
+    serializers.Serializer
+):
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosOrdensServicoLeituraSerializer()
+    ordens_servico = LinhaOrdemServicoLeituraSerializer(many=True)

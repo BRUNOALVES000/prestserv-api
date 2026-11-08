@@ -219,3 +219,39 @@ def contar_ordens_servico_por_status(queryset, status):
 
 def contar_atrasadas(queryset, hoje):
     return queryset.filter(filtro_atrasada(hoje)).count()
+
+
+def esta_atrasada(ordem_servico, hoje):
+    """A mesma regra do filtro_atrasada, para uma OS já carregada."""
+    return (
+        ordem_servico.status in STATUS_OS_EM_ABERTO
+        and ordem_servico.data_prevista is not None
+        and ordem_servico.data_prevista < hoje
+    )
+
+
+def calcular_tempo_efetivo_segundos(ordem_servico):
+    """
+    O tempo efetivo em segundos inteiros, truncados, como no detalhe da
+    OS. Em execução, conta até agora.
+    """
+    return int(
+        ordem_servico.tempo_efetivo_execucao().total_seconds()
+    )
+
+
+def calcular_tempo_medio(ordens_servico):
+    """
+    A média do tempo efetivo, em segundos inteiros e truncados, das OS
+    concluídas, ou None sem nenhuma concluída.
+    """
+    tempos = [
+        calcular_tempo_efetivo_segundos(ordem_servico)
+        for ordem_servico in ordens_servico
+        if ordem_servico.status == StatusOrdemServicoEnum.CONCLUIDA.value
+    ]
+
+    if not tempos:
+        return None
+
+    return sum(tempos) // len(tempos)

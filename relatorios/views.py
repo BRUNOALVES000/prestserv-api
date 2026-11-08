@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework import status
@@ -5,20 +7,25 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from colaboradores.models import Colaborador
 from orcamentos.enums import StatusOrcamentoEnum
 from orcamentos.models import Orcamento
 from orcamentos.visibilidade import filtrar_orcamentos_visiveis
+from ordens_servico.enums import StatusOrdemServicoEnum
 from ordens_servico.models import OrdemServico
 from ordens_servico.visibilidade import filtrar_ordens_servico_visiveis
 
 from .consultas import (
     STATUS_OS_EM_ABERTO,
     anotar_situacao,
+    calcular_tempo_efetivo_segundos,
+    calcular_tempo_medio,
     contar_atrasadas,
     contar_decisoes_por_mes,
     contar_motivos_reprovacao,
     contar_ordens_servico_por_status,
     contar_por_situacao,
+    esta_atrasada,
     filtro_atrasada,
     resumir_decisoes,
 )
@@ -32,10 +39,13 @@ from .periodo import intervalo, mes_de, ultimos_meses
 from .permissoes import PermissaoVerRelatorios
 from .serializers import (
     FiltroRelatorioOrcamentosSerializer,
+    FiltroRelatorioOrdensServicoSerializer,
     InicioGeralLeituraSerializer,
     InicioTecnicoLeituraSerializer,
     RelatorioOrcamentosAnaliticoLeituraSerializer,
     RelatorioOrcamentosSinteticoLeituraSerializer,
+    RelatorioOrdensServicoAnaliticoLeituraSerializer,
+    RelatorioOrdensServicoSinteticoLeituraSerializer,
 )
 
 
@@ -51,6 +61,10 @@ ETAPAS_ORCAMENTO = (
 )
 
 VENCIDO = StatusRelatorioOrcamentoEnum.VENCIDO.value
+
+OS_CONCLUIDA = StatusOrdemServicoEnum.CONCLUIDA.value
+
+OS_CANCELADA = StatusOrdemServicoEnum.CANCELADA.value
 
 # O técnico não vê as ordens de serviço em definição.
 STATUS_OS_EM_ABERTO_TECNICO = STATUS_OS_EM_ABERTO[1:]
@@ -397,6 +411,194 @@ class RelatorioOrcamentosView(
 
         serializer = classe_serializer(
             montar_relatorio_orcamentos(
+                request.user,
+                filtros,
+                timezone.localdate()
+            ),
+            context={"request": request}
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+def ordens_servico_do_relatorio(usuario, filtros):
+    """
+    As ordens de serviço visíveis criadas no período, restritas ao técnico
+    responsável atual e ao status dos filtros, com o histórico já carregado
+    para o tempo efetivo.
+    """
+    inicio, fim = intervalo(filtros["data_inicio"], filtros["data_fim"])
+
+    ordens_servico = (
+        ordens_servico_visiveis(usuario)
+        .filter(
+            criado_em__gte=inicio,
+            criado_em__lt=fim,
+        )
+        .select_related(
+            "tecnico_responsavel",
+            "orcamento",
+        )
+        .prefetch_related(
+            "historico"
+        )
+    )
+
+    if filtros.get("tecnico") is not None:
+        ordens_servico = ordens_servico.filter(
+            tecnico_responsavel_id=filtros["tecnico"]
+        )
+
+    if filtros.get("status"):
+        ordens_servico = ordens_servico.filter(status=filtros["status"])
+
+    return ordens_servico.order_by("criado_em", "id")
+
+
+def contar_grupo_ordens_servico(ordens_servico, hoje):
+    """
+    As contagens de um grupo de ordens de serviço. As em aberto incluem as
+    atrasadas, então concluídas, em aberto e canceladas somam o grupo.
+    """
+    def contar(condicao):
+        return sum(
+            1
+            for ordem_servico in ordens_servico
+            if condicao(ordem_servico)
+        )
+
+    return {
+        "concluidas": contar(
+            lambda ordem_servico: ordem_servico.status == OS_CONCLUIDA
+        ),
+        "em_aberto": contar(
+            lambda ordem_servico: (
+                ordem_servico.status in STATUS_OS_EM_ABERTO
+            )
+        ),
+        "atrasadas": contar(
+            lambda ordem_servico: esta_atrasada(ordem_servico, hoje)
+        ),
+        "canceladas": contar(
+            lambda ordem_servico: ordem_servico.status == OS_CANCELADA
+        ),
+        "tempo_efetivo_medio_segundos": calcular_tempo_medio(
+            ordens_servico
+        ),
+    }
+
+
+def montar_linhas_por_tecnico(ordens_servico, hoje):
+    """
+    Uma linha por técnico responsável atual, na ordem do nome e depois do
+    id, com a linha sem técnico, das OS ainda em definição, por último.
+    """
+    por_tecnico = defaultdict(list)
+
+    for ordem_servico in ordens_servico:
+        por_tecnico[ordem_servico.tecnico_responsavel_id].append(
+            ordem_servico
+        )
+
+    tecnicos = (
+        Colaborador.objects
+        .filter(pk__in=[pk for pk in por_tecnico if pk is not None])
+        .order_by("nome", "id")
+    )
+
+    linhas = [
+        {
+            "tecnico_responsavel": tecnico.id,
+            "tecnico_responsavel_nome": tecnico.nome,
+            **contar_grupo_ordens_servico(por_tecnico[tecnico.id], hoje),
+        }
+        for tecnico in tecnicos
+    ]
+
+    if None in por_tecnico:
+        linhas.append({
+            "tecnico_responsavel": None,
+            "tecnico_responsavel_nome": None,
+            **contar_grupo_ordens_servico(por_tecnico[None], hoje),
+        })
+
+    return linhas
+
+
+def montar_relatorio_ordens_servico(usuario, filtros, hoje):
+    ordens_servico = list(ordens_servico_do_relatorio(usuario, filtros))
+
+    dados = {
+        "modo": filtros["modo"],
+        "periodo": eco_do_periodo(filtros),
+        "filtros": {
+            "tecnico": filtros.get("tecnico"),
+            "status": filtros.get("status"),
+        },
+    }
+
+    if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value:
+        dados["ordens_servico"] = [
+            {
+                "id": ordem_servico.id,
+                "orcamento": ordem_servico.orcamento_id,
+                "cliente_nome": ordem_servico.orcamento.cliente_nome,
+                "tecnico_responsavel": ordem_servico.tecnico_responsavel_id,
+                "tecnico_responsavel_nome": (
+                    ordem_servico.tecnico_responsavel.nome
+                    if ordem_servico.tecnico_responsavel
+                    else None
+                ),
+                "status": ordem_servico.status,
+                "criado_em": ordem_servico.criado_em,
+                "data_prevista": ordem_servico.data_prevista,
+                "concluido_em": ordem_servico.concluido_em,
+                "tempo_efetivo_segundos": calcular_tempo_efetivo_segundos(
+                    ordem_servico
+                ),
+                "atrasada": esta_atrasada(ordem_servico, hoje),
+            }
+            for ordem_servico in ordens_servico
+        ]
+
+        return dados
+
+    return {
+        **dados,
+        "tecnicos": montar_linhas_por_tecnico(ordens_servico, hoje),
+        "totais": contar_grupo_ordens_servico(ordens_servico, hoje),
+    }
+
+
+class RelatorioOrdensServicoView(
+    APIView
+):
+    # A permissão vem antes da validação dos filtros.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoVerRelatorios,
+    )
+
+    def get(
+        self,
+        request
+    ):
+        filtros = ler_filtros(
+            request,
+            FiltroRelatorioOrdensServicoSerializer
+        )
+
+        classe_serializer = (
+            RelatorioOrdensServicoAnaliticoLeituraSerializer
+            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
+            else RelatorioOrdensServicoSinteticoLeituraSerializer
+        )
+
+        serializer = classe_serializer(
+            montar_relatorio_ordens_servico(
                 request.user,
                 filtros,
                 timezone.localdate()
