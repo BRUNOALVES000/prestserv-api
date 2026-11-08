@@ -767,7 +767,7 @@ class MatrizPermissoesTests(OrdemServicoTestCase):
     def test_rotas_publicas_atendem_cada_perfil_sem_token(self):
         # O login traz as permissões do grupo; o superusuário recebe todas.
         quantidades = {
-            "gestor": 27,
+            "gestor": 28,
             "atendente": 16,
             "técnico": 5,
             "superusuário": Permission.objects.count(),

@@ -154,7 +154,7 @@ class MeuPerfilTests(APITestCase):
 
         self.assertEqual(dados["colaborador_cargo"], "GESTOR")
         self.assertEqual(dados["colaborador"]["id"], colaborador.id)
-        self.assertEqual(len(dados["permissoes"]), 27)
+        self.assertEqual(len(dados["permissoes"]), 28)
         self.assertEqual(
             dados["permissoes"],
             codigos_permissoes(Group.objects.get(name="Gestor").permissions)

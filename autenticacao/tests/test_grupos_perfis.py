@@ -84,6 +84,20 @@ PERMISSOES_DOS_GRUPOS = {
     }),
 }
 
+MIGRACAO_RELATORIOS = ("autenticacao", "0002_permissao_relatorios_gestor")
+
+# As permissões dadas aos grupos pelas migrações seguintes, também escritas
+# aqui.
+PERMISSOES_ACRESCENTADAS = {
+    "Gestor": frozenset({"relatorios.ver_relatorios"}),
+}
+
+# As permissões de cada grupo depois de todas as migrações.
+PERMISSOES_FINAIS_DOS_GRUPOS = {
+    nome: permissoes | PERMISSOES_ACRESCENTADAS.get(nome, frozenset())
+    for nome, permissoes in PERMISSOES_DOS_GRUPOS.items()
+}
+
 
 def permissoes_do_grupo(grupo):
     return {
@@ -113,8 +127,8 @@ class GruposPerfisTests(TestCase):
     def test_cada_grupo_tem_exatamente_as_permissoes_do_perfil(self):
         # O banco de teste nasce das migrations, e as permissões só seriam
         # criadas pelo post_migrate, depois delas: os grupos completos
-        # mostram que a migração funciona num banco vazio.
-        for nome, esperadas in PERMISSOES_DOS_GRUPOS.items():
+        # mostram que as migrações funcionam num banco vazio.
+        for nome, esperadas in PERMISSOES_FINAIS_DOS_GRUPOS.items():
             with self.subTest(nome):
                 self.assertEqual(
                     permissoes_do_grupo(Group.objects.get(name=nome)),
@@ -124,10 +138,41 @@ class GruposPerfisTests(TestCase):
         self.assertEqual(
             {
                 nome: len(permissoes)
-                for nome, permissoes in PERMISSOES_DOS_GRUPOS.items()
+                for nome, permissoes in PERMISSOES_FINAIS_DOS_GRUPOS.items()
             },
-            {"Gestor": 27, "Atendente": 16, "Técnico": 5}
+            {"Gestor": 28, "Atendente": 16, "Técnico": 5}
         )
+
+    def test_app_de_relatorios_tem_so_a_permissao_de_ver_os_relatorios(self):
+        self.assertEqual(
+            set(
+                Permission.objects
+                .filter(content_type__app_label="relatorios")
+                .values_list("codename", flat=True)
+            ),
+            {"ver_relatorios"}
+        )
+
+    def test_quem_ve_os_relatorios_tambem_ve_todos_os_orcamentos_e_valores(
+        self
+    ):
+        grupos = Group.objects.filter(
+            permissions__content_type__app_label="relatorios",
+            permissions__codename="ver_relatorios",
+        ).distinct()
+
+        # A regra não pode passar por falta de grupo.
+        self.assertTrue(grupos.exists())
+
+        for grupo in grupos:
+            with self.subTest(grupo.name):
+                self.assertLessEqual(
+                    {
+                        "orcamentos.ver_todos_orcamentos",
+                        "orcamentos.ver_valores_orcamento",
+                    },
+                    permissoes_do_grupo(grupo)
+                )
 
     def test_quem_ve_todos_os_orcamentos_tambem_ve_os_valores(self):
         grupos = Group.objects.filter(
@@ -372,3 +417,111 @@ class MigracaoGruposPerfisTests(TestCase):
         self.assertEqual(grupos_de_cada_usuario(), grupos_depois_da_ida)
         self.assertEqual(avulsas_de_cada_usuario(), avulsas)
         self.assertGruposDosPerfis()
+
+
+class MigracaoPermissaoRelatoriosTests(TestCase):
+    """
+    A migração que dá a permissão de ver os relatórios ao grupo Gestor, com
+    as funções chamadas direto e os models do estado das migrations.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+
+        cls.migracao = importlib.import_module(
+            "autenticacao.migrations.0002_permissao_relatorios_gestor"
+        )
+        cls.apps_migracao = (
+            MigrationLoader(connection)
+            .project_state(MIGRACAO_RELATORIOS, at_end=False)
+            .apps
+        )
+
+    def ida(self):
+        self.migracao.dar_permissao_relatorios_ao_gestor(
+            self.apps_migracao,
+            connection.schema_editor()
+        )
+
+    def volta(self):
+        self.migracao.tirar_permissao_relatorios_do_gestor(
+            self.apps_migracao,
+            connection.schema_editor()
+        )
+
+    def permissao_relatorios(self):
+        return Permission.objects.filter(
+            content_type__app_label="relatorios",
+            codename="ver_relatorios",
+        )
+
+    def permissoes_dos_grupos(self):
+        return {
+            nome: permissoes_do_grupo(Group.objects.get(name=nome))
+            for nome in PERMISSOES_DOS_GRUPOS
+        }
+
+    def test_ida_da_a_permissao_so_ao_gestor(self):
+        Group.objects.get(name="Gestor").permissions.remove(
+            self.permissao_relatorios().get()
+        )
+
+        self.assertEqual(self.permissoes_dos_grupos(), PERMISSOES_DOS_GRUPOS)
+
+        self.ida()
+
+        self.assertEqual(
+            self.permissoes_dos_grupos(),
+            PERMISSOES_FINAIS_DOS_GRUPOS
+        )
+
+    def test_volta_tira_a_permissao_do_gestor_e_mantem_a_permissao(self):
+        self.volta()
+
+        self.assertEqual(self.permissoes_dos_grupos(), PERMISSOES_DOS_GRUPOS)
+        self.assertTrue(self.permissao_relatorios().exists())
+
+    def test_ida_duas_vezes_nao_duplica(self):
+        self.ida()
+        self.ida()
+
+        self.assertEqual(
+            self.permissoes_dos_grupos(),
+            PERMISSOES_FINAIS_DOS_GRUPOS
+        )
+        self.assertEqual(self.permissao_relatorios().count(), 1)
+        self.assertEqual(
+            Group.objects.get(name="Gestor").permissions.count(),
+            28
+        )
+
+    def test_ida_cria_a_permissao_que_falta_no_banco(self):
+        # Como num banco vazio, antes do post_migrate.
+        self.permissao_relatorios().delete()
+
+        self.ida()
+
+        self.assertEqual(self.permissao_relatorios().count(), 1)
+        self.assertEqual(
+            self.permissoes_dos_grupos(),
+            PERMISSOES_FINAIS_DOS_GRUPOS
+        )
+
+        # A configuração do app no estado das migrations volta como estava.
+        self.assertIsNone(
+            getattr(
+                self.apps_migracao.get_app_config("relatorios"),
+                "models_module",
+                None
+            )
+        )
+
+    def test_ida_sem_o_grupo_gestor_para_com_mensagem_clara(self):
+        Group.objects.filter(name="Gestor").delete()
+
+        with self.assertRaisesMessage(
+            LookupError,
+            "Grupo Gestor não encontrado"
+        ):
+            self.ida()
