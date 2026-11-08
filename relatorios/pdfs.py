@@ -25,6 +25,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from colaboradores.models import Colaborador
 from orcamentos.pdfs import (
     COR_BORDA,
     COR_PRINCIPAL,
@@ -65,6 +66,17 @@ ROTULOS_MOTIVO_REPROVACAO = {
     "DESISTENCIA": "Desistência",
     "OUTRO": "Outro",
 }
+
+ROTULOS_STATUS_ORDEM_SERVICO = {
+    "DEFINICAO": "Definição",
+    "AGUARDANDO_EXECUCAO": "Aguardando execução",
+    "EM_EXECUCAO": "Em execução",
+    "PAUSADA": "Pausada",
+    "CONCLUIDA": "Concluída",
+    "CANCELADA": "Cancelada",
+}
+
+SEM_TECNICO = "Sem técnico definido"
 
 # Uma coluna da tabela: o título, o peso na largura, a função que tira o
 # texto da linha e o alinhamento.
@@ -120,6 +132,26 @@ def formatar_rotulo(rotulos, valor):
         return TRACO
 
     return rotulos.get(valor, valor)
+
+
+def formatar_tempo(segundos):
+    """O tempo em horas e minutos, como "1 h 30 min", sem os segundos."""
+    if segundos is None:
+        return TRACO
+
+    horas, minutos = divmod(segundos // 60, 60)
+
+    if horas and minutos:
+        return f"{horas} h {minutos} min"
+
+    if horas:
+        return f"{horas} h"
+
+    return f"{minutos} min"
+
+
+def formatar_sim_nao(valor):
+    return "Sim" if valor else "Não"
 
 
 # Montagem
@@ -216,6 +248,8 @@ def montar_tabela(colunas, linhas, totais=None):
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
     ]
 
     if totais is not None:
@@ -475,6 +509,154 @@ def gerar_pdf_relatorio_orcamentos(dados):
                     ROTULOS_SITUACAO_ORCAMENTO,
                     dados["filtros"]["status"]
                 ) if dados["filtros"]["status"] else None
+            ),
+        ],
+        corpo
+    )
+
+
+# Relatório de ordens de serviço por técnico, sem valores
+
+def texto_tecnico(linha):
+    return linha["tecnico_responsavel_nome"] or SEM_TECNICO
+
+
+def corpo_ordens_servico_sintetico(dados):
+    if not dados["tecnicos"]:
+        return []
+
+    def contagem(campo):
+        return lambda linha: str(linha[campo])
+
+    totais = dados["totais"]
+
+    return [
+        Spacer(1, 6),
+        montar_tabela(
+            [
+                Coluna("Técnico", 3, texto_tecnico),
+                Coluna("Concluídas", 1.3, contagem("concluidas"), True),
+                Coluna("Em aberto", 1.3, contagem("em_aberto"), True),
+                Coluna("Atrasadas", 1.3, contagem("atrasadas"), True),
+                Coluna("Canceladas", 1.3, contagem("canceladas"), True),
+                Coluna(
+                    "Tempo médio",
+                    1.6,
+                    lambda linha: formatar_tempo(
+                        linha["tempo_efetivo_medio_segundos"]
+                    ),
+                    True
+                ),
+            ],
+            dados["tecnicos"],
+            totais=(
+                "Total",
+                str(totais["concluidas"]),
+                str(totais["em_aberto"]),
+                str(totais["atrasadas"]),
+                str(totais["canceladas"]),
+                formatar_tempo(totais["tempo_efetivo_medio_segundos"]),
+            )
+        ),
+    ]
+
+
+def corpo_ordens_servico_analitico(dados):
+    linhas = dados["ordens_servico"]
+
+    if not linhas:
+        return []
+
+    return [
+        Spacer(1, 6),
+        montar_tabela(
+            [
+                Coluna("Nº", 0.8, lambda linha: str(linha["id"]), True),
+                Coluna(
+                    "Orç.",
+                    0.9,
+                    lambda linha: str(linha["orcamento"]),
+                    True
+                ),
+                Coluna(
+                    "Cliente",
+                    2.2,
+                    lambda linha: linha["cliente_nome"] or TRACO
+                ),
+                Coluna("Técnico", 2, texto_tecnico),
+                Coluna(
+                    "Status",
+                    1.8,
+                    lambda linha: formatar_rotulo(
+                        ROTULOS_STATUS_ORDEM_SERVICO,
+                        linha["status"]
+                    )
+                ),
+                Coluna(
+                    "Criação",
+                    1.6,
+                    lambda linha: formatar_data_hora(linha["criado_em"])
+                ),
+                Coluna(
+                    "Prevista",
+                    1.4,
+                    lambda linha: formatar_data(linha["data_prevista"])
+                ),
+                Coluna(
+                    "Conclusão",
+                    1.6,
+                    lambda linha: formatar_data_hora(linha["concluido_em"])
+                ),
+                Coluna(
+                    "Tempo",
+                    1.6,
+                    lambda linha: formatar_tempo(
+                        linha["tempo_efetivo_segundos"]
+                    ),
+                    True
+                ),
+                Coluna(
+                    "Atrasada",
+                    1.4,
+                    lambda linha: formatar_sim_nao(linha["atrasada"])
+                ),
+            ],
+            linhas
+        ),
+    ]
+
+
+def gerar_pdf_relatorio_ordens_servico(dados):
+    corpo = (
+        corpo_ordens_servico_analitico(dados)
+        if dados["modo"] == "ANALITICO"
+        else corpo_ordens_servico_sintetico(dados)
+    )
+
+    filtros = dados["filtros"]
+
+    # O técnico do filtro pelo nome atual do colaborador.
+    nome_tecnico = None
+
+    if filtros["tecnico"] is not None:
+        nome_tecnico = (
+            Colaborador.objects
+            .filter(pk=filtros["tecnico"])
+            .values_list("nome", flat=True)
+            .first()
+        )
+
+    return gerar_pdf_relatorio(
+        "Relatório de ordens de serviço por técnico",
+        dados,
+        [
+            ("Técnico", nome_tecnico),
+            (
+                "Status",
+                formatar_rotulo(
+                    ROTULOS_STATUS_ORDEM_SERVICO,
+                    filtros["status"]
+                ) if filtros["status"] else None
             ),
         ],
         corpo

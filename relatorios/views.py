@@ -37,7 +37,10 @@ from .enums import (
     StatusRelatorioOrcamentoEnum,
     TipoItemAtencaoEnum,
 )
-from .pdfs import gerar_pdf_relatorio_orcamentos
+from .pdfs import (
+    gerar_pdf_relatorio_orcamentos,
+    gerar_pdf_relatorio_ordens_servico,
+)
 from .periodo import intervalo, mes_de, ultimos_meses
 from .permissoes import PermissaoVerRelatorios
 from .serializers import (
@@ -825,5 +828,24 @@ class RelatorioOrcamentosPdfView(
             request,
             gerar_pdf_relatorio_orcamentos(dados),
             "orcamentos",
+            filtros
+        )
+
+
+class RelatorioOrdensServicoPdfView(
+    RelatorioOrdensServicoView
+):
+    def get(
+        self,
+        request
+    ):
+        filtros, dados = self.ler_relatorio(
+            request
+        )
+
+        return responder_pdf(
+            request,
+            gerar_pdf_relatorio_ordens_servico(dados),
+            "ordens_servico",
             filtros
         )

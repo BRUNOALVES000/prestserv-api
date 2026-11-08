@@ -15,6 +15,7 @@ from orcamentos.tests.test_pdf import (
     png_com_transparencia,
 )
 
+from ..pdfs import formatar_tempo
 from .base import (
     MENSAGEM_DATA_INVALIDA,
     MENSAGEM_SEM_PERMISSAO_RELATORIOS,
@@ -302,3 +303,135 @@ class PdfRelatorioHorarioTests(PdfRelatorioTestCase):
 
         self.assertIn("Emitido em 30/11/2026 às 23:30", texto)
         self.assertIn("Período: 01/11/2026 a 30/11/2026", texto)
+
+
+class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
+    rota_pdf = "relatorios-ordens-servico-pdf"
+
+    def concluida_em_uma_hora_e_meia(self):
+        dia = date(2026, 11, 5)
+
+        with self.em(dia, time(7, 0)):
+            ordem_servico = self.ordem_servico_em("AGUARDANDO_EXECUCAO")
+
+        with self.em(dia, time(8, 0)):
+            self.assertResposta(self.iniciar(ordem_servico.id), 200)
+
+        with self.em(dia, time(9, 30)):
+            self.assertResposta(self.salvar_conclusao(ordem_servico.id), 200)
+            self.assertResposta(self.concluir(ordem_servico.id), 200)
+
+        return ordem_servico
+
+    def preparar(self):
+        # Rafael: uma concluída em 1 h 30 min e uma atrasada. Sem técnico:
+        # uma em definição.
+        self.concluida_em_uma_hora_e_meia()
+        self.os_em(
+            "EM_EXECUCAO",
+            date(2026, 11, 10),
+            data=date(2026, 11, 12)
+        )
+        self.os_em("DEFINICAO")
+
+    def test_acesso_e_o_mesmo_da_rota_de_dados(self):
+        self.assertResposta(self.obter(self.rota_pdf), 401)
+        self.assertResposta(
+            self.pedir_pdf(self.tecnico_do_grupo.usuario),
+            403,
+            {"detail": MENSAGEM_SEM_PERMISSAO_RELATORIOS}
+        )
+        self.assertResposta(
+            self.pedir_pdf(tecnico="999999"),
+            400,
+            {"tecnico": ["Técnico não encontrado."]}
+        )
+
+    def test_nome_do_arquivo(self):
+        self.assertDisposicao(
+            {"modo": "ANALITICO", "download": "1"},
+            "attachment",
+            "relatorio_ordens_servico_analitico_2026-11-01_2026-11-30.pdf"
+        )
+
+    def test_sintetico_com_a_linha_sem_tecnico_e_os_totais(self):
+        self.preparar()
+
+        texto = self.texto()
+
+        for trecho in (
+            "RELATÓRIO DE ORDENS DE SERVIÇO POR TÉCNICO",
+            "Sintético",
+            "Técnico: Todos",
+            "Status: Todos",
+            (
+                "Técnico Concluídas Em aberto Atrasadas Canceladas "
+                "Tempo médio"
+            ),
+            "Rafael Técnico 1 1 1 0 1 h 30 min",
+            "Sem técnico definido 0 1 0 0 —",
+            "Total 1 2 1 0 1 h 30 min",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+        self.assertNotIn("R$", texto)
+
+    def test_filtros_aparecem_com_o_nome_e_o_rotulo(self):
+        self.preparar()
+
+        texto = self.texto(tecnico=str(self.tecnico.id), status="CONCLUIDA")
+
+        self.assertIn("Técnico: Rafael Técnico", texto)
+        self.assertIn("Status: Concluída", texto)
+        self.assertNotIn("Sem técnico definido", texto)
+
+    def test_analitico_com_o_tempo_e_o_atrasada(self):
+        self.preparar()
+
+        texto = self.texto(modo="ANALITICO")
+
+        for trecho in (
+            "Analítico",
+            "Nº Orç. Cliente Técnico Status",
+            "Concluída",
+            "Em execução",
+            "Definição",
+            "Sim",
+            "Não",
+            "12/11/2026",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+    def test_formato_do_tempo(self):
+        for segundos, esperado in (
+            (None, "—"),
+            (0, "0 min"),
+            (59, "0 min"),
+            (45 * 60, "45 min"),
+            (2 * 3600, "2 h"),
+            (5400, "1 h 30 min"),
+            (26 * 3600 + 5 * 60 + 59, "26 h 5 min"),
+        ):
+            with self.subTest(segundos=segundos):
+                self.assertEqual(formatar_tempo(segundos), esperado)
+
+    def test_analitico_longo_continua_com_os_titulos(self):
+        for _ in range(60):
+            self.os_em("DEFINICAO", date(2026, 11, 10))
+
+        paginas = ler_paginas(self.pdf(modo="ANALITICO"))
+
+        self.assertGreaterEqual(len(paginas), 2)
+
+        for pagina in paginas:
+            self.assertIn(
+                "Nº Orç. Cliente Técnico Status",
+                normalizar_espacos(pagina)
+            )
+
+    def test_periodo_vazio_mostra_a_mensagem(self):
+        for modo in ("SINTETICO", "ANALITICO"):
+            with self.subTest(modo):
+                self.assertIn(SEM_REGISTROS, self.texto(modo=modo))
