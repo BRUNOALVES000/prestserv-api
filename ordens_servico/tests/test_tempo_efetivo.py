@@ -2,6 +2,7 @@ from datetime import time, timedelta
 
 from orcamentos.tests.base import hoje, instante_local, relogio_em
 
+from ..models import OrdemServico
 from .base import OrdemServicoTestCase
 
 
@@ -214,3 +215,43 @@ class TempoEfetivoTests(OrdemServicoTestCase):
         ])
 
         self.assertEqual(self.tempo(ordem_servico, time(18, 0)), 0)
+
+    def test_com_o_historico_pre_carregado_nao_consulta_o_banco(self):
+        concluida = self.aguardando()
+        em_execucao = self.aguardando()
+        relogio_voltou = self.aguardando()
+
+        self.executar(concluida, [
+            (time(8, 0), self.iniciar, {}),
+            (time(10, 0), self.pausar, {}),
+            (time(13, 0), self.continuar, {}),
+            (time(13, 30), self.salvar_conclusao, {}),
+            (time(14, 30), self.concluir, {}),
+        ])
+        self.executar(em_execucao, [
+            (time(9, 0), self.iniciar, {}),
+        ])
+        self.executar(relogio_voltou, [
+            (time(10, 0), self.iniciar, {}),
+            (time(9, 59), self.pausar, {}),
+        ])
+
+        ordens_servico = list(
+            OrdemServico.objects
+            .filter(pk__in=[concluida.id, em_execucao.id, relogio_voltou.id])
+            .prefetch_related("historico")
+        )
+
+        with self.relogio(time(12, 0)):
+            with self.assertNumQueries(0):
+                tempos = {
+                    ordem_servico.id: ordem_servico.tempo_efetivo_execucao()
+                    for ordem_servico in ordens_servico
+                }
+
+        # O mesmo resultado do cálculo sem o histórico pré-carregado.
+        self.assertEqual(tempos, {
+            concluida.id: timedelta(hours=3, minutes=30),
+            em_execucao.id: timedelta(hours=3),
+            relogio_voltou.id: timedelta(),
+        })
