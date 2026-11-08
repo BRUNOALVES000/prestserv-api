@@ -1,0 +1,304 @@
+import tempfile
+from datetime import date, time
+from pathlib import Path
+
+from django.test import override_settings
+
+from orcamentos.tests.base import url
+from orcamentos.tests.test_pdf import (
+    EMPRESA_TESTE,
+    NOME_EMPRESA,
+    contar_imagens,
+    ler_autor,
+    ler_paginas,
+    normalizar_espacos,
+    png_com_transparencia,
+)
+
+from .base import (
+    MENSAGEM_DATA_INVALIDA,
+    MENSAGEM_SEM_PERMISSAO_RELATORIOS,
+    RelatoriosTestCase,
+    criar_usuario_relatorios,
+)
+
+
+SEM_REGISTROS = "Nenhum registro no período."
+
+
+@override_settings(**EMPRESA_TESTE)
+class PdfRelatorioTestCase(RelatoriosTestCase):
+    """Atalhos para pedir e ler o PDF de um relatório."""
+
+    rota_pdf = None
+
+    def pedir_pdf(self, usuario=None, dia=date(2026, 11, 18), **parametros):
+        return self.pedir_relatorio(
+            self.rota_pdf,
+            usuario,
+            dia,
+            **parametros
+        )
+
+    def pdf(self, usuario=None, **parametros):
+        resposta = self.pedir_pdf(usuario, **parametros)
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(resposta["Content-Type"], "application/pdf")
+
+        return resposta.content
+
+    def texto(self, usuario=None, **parametros):
+        """O texto de todas as páginas, com os espaços normalizados."""
+        return normalizar_espacos(
+            " ".join(ler_paginas(self.pdf(usuario, **parametros)))
+        )
+
+    def gravar_logo(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+
+        caminho = Path(pasta.name) / "logo.png"
+        caminho.write_bytes(png_com_transparencia())
+
+        return caminho
+
+    def assertDisposicao(self, parametros, disposicao, nome_arquivo):
+        resposta = self.pedir_pdf(**parametros)
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(
+            resposta["Content-Disposition"],
+            f'{disposicao}; filename="{nome_arquivo}"'
+        )
+
+
+class PdfRelatorioOrcamentosTests(PdfRelatorioTestCase):
+    rota_pdf = "relatorios-orcamentos-pdf"
+
+    def preparar(self):
+        # 800,00 + 240,00 + 160,00 aprovados; 3 de 5 decididos.
+        self.aprovado_em(date(2026, 11, 3), quantidade="10")
+        self.aprovado_em(date(2026, 11, 4))
+        self.aprovado_em(date(2026, 11, 5), quantidade="2")
+        self.reprovado_em(date(2026, 11, 6), motivo="PRECO")
+        self.reprovado_em(
+            date(2026, 11, 7),
+            motivo="OUTRO",
+            descricao="Cliente adiou a obra"
+        )
+
+    # Acesso
+
+    def test_sem_login_recebe_401(self):
+        self.assertResposta(self.obter(self.rota_pdf), 401)
+
+    def test_atendente_recebe_403_mesmo_com_filtro_invalido(self):
+        self.assertResposta(
+            self.pedir_pdf(
+                self.atendente_do_grupo.usuario,
+                data_inicio="01/11/2026"
+            ),
+            403,
+            {"detail": MENSAGEM_SEM_PERMISSAO_RELATORIOS}
+        )
+
+    def test_filtro_invalido_recebe_o_mesmo_400_da_rota_de_dados(self):
+        parametros = {"data_inicio": "2026-02-30", "data_fim": "2026-03-01"}
+        corpo = {"data_inicio": [MENSAGEM_DATA_INVALIDA]}
+
+        self.assertResposta(self.pedir_pdf(**parametros), 400, corpo)
+        self.assertResposta(
+            self.pedir_relatorio("relatorios-orcamentos", **parametros),
+            400,
+            corpo
+        )
+
+    def test_superusuario_recebe_o_pdf(self):
+        self.assertTrue(self.pdf(self.superusuario).startswith(b"%PDF"))
+
+    # Disposição e nome do arquivo
+
+    def test_inline_por_padrao_e_anexo_com_download(self):
+        mes = "sintetico_2026-11-01_2026-11-30"
+
+        casos = (
+            ({}, "inline", mes),
+            ({"download": "nao"}, "inline", mes),
+            ({"download": "1"}, "attachment", mes),
+            ({"download": "true"}, "attachment", mes),
+            ({"download": "SIM"}, "attachment", mes),
+            (
+                {
+                    "modo": "ANALITICO",
+                    "data_inicio": "2026-10-01",
+                    "data_fim": "2026-10-15",
+                },
+                "inline",
+                "analitico_2026-10-01_2026-10-15",
+            ),
+        )
+
+        for parametros, disposicao, sufixo in casos:
+            with self.subTest(parametros=parametros):
+                self.assertDisposicao(
+                    parametros,
+                    disposicao,
+                    f"relatorio_orcamentos_{sufixo}.pdf"
+                )
+
+    # Conteúdo
+
+    def test_sintetico_com_titulo_periodo_filtros_e_numeros(self):
+        self.preparar()
+
+        texto = self.texto()
+
+        for trecho in (
+            "RELATÓRIO DE ORÇAMENTOS",
+            "Sintético",
+            "Período: 01/11/2026 a 30/11/2026",
+            "Status: Todos",
+            "Emitido em 18/11/2026 às 12:00",
+            "Situação Quantidade",
+            "Aguardando aprovação 0",
+            "Vencido 0",
+            "Aprovado 3",
+            "Reprovado 2",
+            "Total 5",
+            "Valor aprovado R$ 1.200,00",
+            "Taxa de aprovação 60,00%",
+            "Motivo de reprovação Quantidade",
+            "Preço 1",
+            "Desistência 0",
+            "Outro 1",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+    def test_filtro_de_status_aparece_com_o_rotulo(self):
+        self.preparar()
+
+        texto = self.texto(status="APROVADO")
+
+        self.assertIn("Status: Aprovado", texto)
+        self.assertIn("Total 3", texto)
+        self.assertIn("Taxa de aprovação 100,00%", texto)
+
+    def test_taxa_sem_decisao_aparece_como_traco(self):
+        self.a_enviar_em(date(2026, 11, 15))
+
+        self.assertIn("Taxa de aprovação —", self.texto())
+
+    def test_analitico_com_as_colunas_e_os_valores(self):
+        self.preparar()
+        self.aguardando_em(date(2026, 11, 2))
+
+        texto = self.texto(modo="ANALITICO")
+
+        for trecho in (
+            "RELATÓRIO DE ORÇAMENTOS",
+            "Analítico",
+            "Nº Cliente Conclusão Situação Valor Decisão Motivo",
+            "João da Silva",
+            "03/11/2026 12:00",
+            "R$ 800,00",
+            "Vencido",
+            "Aprovado",
+            "Outro — Cliente adiou a obra",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+    def test_sem_ver_valores_o_pdf_nao_mostra_valores(self):
+        usuario = criar_usuario_relatorios(
+            "pdf.sem.valores@prestserv.test",
+            permissoes=("ver_todos_orcamentos",)
+        )
+        self.preparar()
+
+        for modo in ("SINTETICO", "ANALITICO"):
+            with self.subTest(modo):
+                texto = self.texto(usuario, modo=modo)
+
+                self.assertNotIn("R$", texto)
+                self.assertNotIn("Valor", texto)
+                self.assertIn("Aprovado", texto)
+
+    def test_analitico_longo_continua_com_os_titulos_na_pagina_seguinte(self):
+        with self.em(date(2026, 11, 10)):
+            for _ in range(60):
+                self.criar_a_enviar()
+
+        paginas = ler_paginas(self.pdf(modo="ANALITICO"))
+
+        self.assertGreaterEqual(len(paginas), 2)
+
+        for numero, pagina in enumerate(paginas, start=1):
+            with self.subTest(pagina=numero):
+                self.assertIn(
+                    "Nº Cliente Conclusão Situação Valor Decisão Motivo",
+                    normalizar_espacos(pagina)
+                )
+                self.assertIn(f"Página {numero}", pagina)
+
+    def test_periodo_vazio_mostra_a_mensagem(self):
+        self.aprovado_em(date(2026, 10, 3))
+
+        for modo in ("SINTETICO", "ANALITICO"):
+            with self.subTest(modo):
+                texto = self.texto(modo=modo)
+
+                self.assertIn(SEM_REGISTROS, texto)
+                self.assertNotIn("Quantidade", texto)
+
+    # Cabeçalho e rodapé
+
+    def test_cabecalho_com_o_logo_e_rodape_com_o_sistema(self):
+        with self.settings(EMPRESA_LOGO=self.gravar_logo()):
+            pdf = self.pdf()
+
+        self.assertEqual(contar_imagens(pdf), [1])
+        self.assertEqual(ler_autor(pdf), NOME_EMPRESA)
+
+        texto = normalizar_espacos(ler_paginas(pdf)[0])
+
+        self.assertIn("CNPJ: 11.222.333/0001-81", texto)
+        self.assertIn("PrestServ", texto)
+        self.assertIn("Página 1", texto)
+
+    def test_sem_logo_o_cabecalho_mostra_o_nome_da_empresa(self):
+        pdf = self.pdf()
+
+        self.assertEqual(contar_imagens(pdf), [0])
+        self.assertIn(NOME_EMPRESA, normalizar_espacos(ler_paginas(pdf)[0]))
+
+    def test_rota_so_aceita_get(self):
+        self.assertResposta(
+            self.como(self.gestor_do_grupo.usuario).post(
+                url(self.rota_pdf),
+                {},
+                format="json"
+            ),
+            405
+        )
+
+
+@override_settings(**EMPRESA_TESTE)
+class PdfRelatorioHorarioTests(PdfRelatorioTestCase):
+    rota_pdf = "relatorios-orcamentos-pdf"
+
+    def test_emitido_em_usa_a_hora_local(self):
+        # No UTC, já é 01/12.
+        resposta = self.pedir_relatorio(
+            self.rota_pdf,
+            dia=date(2026, 11, 30),
+            hora=time(23, 30)
+        )
+
+        self.assertResposta(resposta, 200)
+
+        texto = normalizar_espacos(" ".join(ler_paginas(resposta.content)))
+
+        self.assertIn("Emitido em 30/11/2026 às 23:30", texto)
+        self.assertIn("Período: 01/11/2026 a 30/11/2026", texto)

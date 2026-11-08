@@ -2,6 +2,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.db.models.functions import TruncDate
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -36,6 +37,7 @@ from .enums import (
     StatusRelatorioOrcamentoEnum,
     TipoItemAtencaoEnum,
 )
+from .pdfs import gerar_pdf_relatorio_orcamentos
 from .periodo import intervalo, mes_de, ultimos_meses
 from .permissoes import PermissaoVerRelatorios
 from .serializers import (
@@ -321,6 +323,73 @@ def eco_do_periodo(filtros):
     }
 
 
+class RelatorioBaseView(
+    APIView
+):
+    """
+    A leitura comum dos relatórios: os filtros, o dicionário do relatório e
+    a resposta no formato do modo. A rota de dados e a do PDF usam a mesma
+    leitura, para os números serem os mesmos.
+    """
+
+    # A permissão vem antes da validação dos filtros.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoVerRelatorios,
+    )
+
+    classe_filtro = None
+
+    serializer_sintetico = None
+
+    serializer_analitico = None
+
+    def montar(self, usuario, filtros):
+        raise NotImplementedError
+
+    def ler_relatorio(
+        self,
+        request
+    ):
+        """
+        Os filtros validados e os dados do relatório, já sem as chaves de
+        valor para quem não pode vê-las.
+        """
+        filtros = ler_filtros(
+            request,
+            self.classe_filtro
+        )
+
+        classe_serializer = (
+            self.serializer_analitico
+            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
+            else self.serializer_sintetico
+        )
+
+        serializer = classe_serializer(
+            self.montar(
+                request.user,
+                filtros
+            ),
+            context={"request": request}
+        )
+
+        return filtros, serializer.data
+
+    def get(
+        self,
+        request
+    ):
+        _, dados = self.ler_relatorio(
+            request
+        )
+
+        return Response(
+            dados,
+            status=status.HTTP_200_OK
+        )
+
+
 def orcamentos_do_relatorio(usuario, filtros, hoje):
     """
     Os orçamentos visíveis com a data da proposta no período, anotados com
@@ -390,41 +459,19 @@ def montar_relatorio_orcamentos(usuario, filtros, hoje):
 
 
 class RelatorioOrcamentosView(
-    APIView
+    RelatorioBaseView
 ):
-    # A permissão vem antes da validação dos filtros.
-    permission_classes = (
-        IsAuthenticated,
-        PermissaoVerRelatorios,
-    )
+    classe_filtro = FiltroRelatorioOrcamentosSerializer
 
-    def get(
-        self,
-        request
-    ):
-        filtros = ler_filtros(
-            request,
-            FiltroRelatorioOrcamentosSerializer
-        )
+    serializer_sintetico = RelatorioOrcamentosSinteticoLeituraSerializer
 
-        classe_serializer = (
-            RelatorioOrcamentosAnaliticoLeituraSerializer
-            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
-            else RelatorioOrcamentosSinteticoLeituraSerializer
-        )
+    serializer_analitico = RelatorioOrcamentosAnaliticoLeituraSerializer
 
-        serializer = classe_serializer(
-            montar_relatorio_orcamentos(
-                request.user,
-                filtros,
-                timezone.localdate()
-            ),
-            context={"request": request}
-        )
-
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+    def montar(self, usuario, filtros):
+        return montar_relatorio_orcamentos(
+            usuario,
+            filtros,
+            timezone.localdate()
         )
 
 
@@ -578,41 +625,19 @@ def montar_relatorio_ordens_servico(usuario, filtros, hoje):
 
 
 class RelatorioOrdensServicoView(
-    APIView
+    RelatorioBaseView
 ):
-    # A permissão vem antes da validação dos filtros.
-    permission_classes = (
-        IsAuthenticated,
-        PermissaoVerRelatorios,
-    )
+    classe_filtro = FiltroRelatorioOrdensServicoSerializer
 
-    def get(
-        self,
-        request
-    ):
-        filtros = ler_filtros(
-            request,
-            FiltroRelatorioOrdensServicoSerializer
-        )
+    serializer_sintetico = RelatorioOrdensServicoSinteticoLeituraSerializer
 
-        classe_serializer = (
-            RelatorioOrdensServicoAnaliticoLeituraSerializer
-            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
-            else RelatorioOrdensServicoSinteticoLeituraSerializer
-        )
+    serializer_analitico = RelatorioOrdensServicoAnaliticoLeituraSerializer
 
-        serializer = classe_serializer(
-            montar_relatorio_ordens_servico(
-                request.user,
-                filtros,
-                timezone.localdate()
-            ),
-            context={"request": request}
-        )
-
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+    def montar(self, usuario, filtros):
+        return montar_relatorio_ordens_servico(
+            usuario,
+            filtros,
+            timezone.localdate()
         )
 
 
@@ -724,38 +749,81 @@ def montar_relatorio_servicos(usuario, filtros):
 
 
 class RelatorioServicosView(
-    APIView
+    RelatorioBaseView
 ):
-    # A permissão vem antes da validação dos filtros.
-    permission_classes = (
-        IsAuthenticated,
-        PermissaoVerRelatorios,
+    classe_filtro = FiltroRelatorioServicosSerializer
+
+    serializer_sintetico = RelatorioServicosSinteticoLeituraSerializer
+
+    serializer_analitico = RelatorioServicosAnaliticoLeituraSerializer
+
+    def montar(self, usuario, filtros):
+        return montar_relatorio_servicos(
+            usuario,
+            filtros
+        )
+
+
+# PDF dos relatórios: a mesma permissão, os mesmos filtros e os mesmos erros
+# da rota de dados, mais o download.
+
+def responder_pdf(request, pdf, relatorio, filtros):
+    download = (
+        request.query_params
+        .get(
+            "download",
+            ""
+        )
+        .lower()
+        in {
+            "1",
+            "true",
+            "sim",
+        }
     )
 
+    tipo_disposicao = (
+        "attachment"
+        if download
+        else "inline"
+    )
+
+    nome_arquivo = (
+        f"relatorio_{relatorio}_"
+        f"{filtros['modo'].lower()}_"
+        f"{filtros['data_inicio'].isoformat()}_"
+        f"{filtros['data_fim'].isoformat()}.pdf"
+    )
+
+    response = HttpResponse(
+        pdf,
+        content_type="application/pdf"
+    )
+
+    response[
+        "Content-Disposition"
+    ] = (
+        f'{tipo_disposicao}; '
+        f'filename="{nome_arquivo}"'
+    )
+
+    return response
+
+
+class RelatorioOrcamentosPdfView(
+    RelatorioOrcamentosView
+):
     def get(
         self,
         request
     ):
-        filtros = ler_filtros(
+        filtros, dados = self.ler_relatorio(
+            request
+        )
+
+        return responder_pdf(
             request,
-            FiltroRelatorioServicosSerializer
-        )
-
-        classe_serializer = (
-            RelatorioServicosAnaliticoLeituraSerializer
-            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
-            else RelatorioServicosSinteticoLeituraSerializer
-        )
-
-        serializer = classe_serializer(
-            montar_relatorio_servicos(
-                request.user,
-                filtros
-            ),
-            context={"request": request}
-        )
-
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+            gerar_pdf_relatorio_orcamentos(dados),
+            "orcamentos",
+            filtros
         )
