@@ -40,6 +40,7 @@ from .enums import (
 from .pdfs import (
     gerar_pdf_relatorio_orcamentos,
     gerar_pdf_relatorio_ordens_servico,
+    gerar_pdf_relatorio_servicos,
 )
 from .periodo import intervalo, mes_de, ultimos_meses
 from .permissoes import PermissaoVerRelatorios
@@ -847,5 +848,24 @@ class RelatorioOrdensServicoPdfView(
             request,
             gerar_pdf_relatorio_ordens_servico(dados),
             "ordens_servico",
+            filtros
+        )
+
+
+class RelatorioServicosPdfView(
+    RelatorioServicosView
+):
+    def get(
+        self,
+        request
+    ):
+        filtros, dados = self.ler_relatorio(
+            request
+        )
+
+        return responder_pdf(
+            request,
+            gerar_pdf_relatorio_servicos(dados),
+            "servicos",
             filtros
         )

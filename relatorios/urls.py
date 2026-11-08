@@ -9,4 +9,5 @@ urlpatterns = [
     path('relatorios/ordens-servico/', views.RelatorioOrdensServicoView.as_view(), name='relatorios-ordens-servico'),
     path('relatorios/ordens-servico/pdf/', views.RelatorioOrdensServicoPdfView.as_view(), name='relatorios-ordens-servico-pdf'),
     path('relatorios/servicos/', views.RelatorioServicosView.as_view(), name='relatorios-servicos'),
+    path('relatorios/servicos/pdf/', views.RelatorioServicosPdfView.as_view(), name='relatorios-servicos-pdf'),
 ]

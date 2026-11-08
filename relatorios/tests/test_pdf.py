@@ -435,3 +435,107 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
         for modo in ("SINTETICO", "ANALITICO"):
             with self.subTest(modo):
                 self.assertIn(SEM_REGISTROS, self.texto(modo=modo))
+
+
+class PdfRelatorioServicosTests(PdfRelatorioTestCase):
+    rota_pdf = "relatorios-servicos-pdf"
+
+    def preparar(self):
+        # Tomada: 10 x 80,00 e 2 x 80,00. Cabo: 0,33 m x 12,50 = 4,13.
+        for dia, itens in (
+            (
+                date(2026, 11, 3),
+                [(self.servico_fixo, "10"), (self.servico_fixo_metro, "0.33")],
+            ),
+            (date(2026, 11, 5), [(self.servico_fixo, "2")]),
+        ):
+            with self.em(dia):
+                orcamento_id = self.criar_orcamento([
+                    {"servico": servico.id, "quantidade": quantidade}
+                    for servico, quantidade in itens
+                ])
+                self.registrar_envio(orcamento_id)
+                self.aprovar(orcamento_id)
+
+    def test_acesso_e_o_mesmo_da_rota_de_dados(self):
+        self.assertResposta(self.obter(self.rota_pdf), 401)
+        self.assertResposta(
+            self.pedir_pdf(self.atendente_do_grupo.usuario),
+            403,
+            {"detail": MENSAGEM_SEM_PERMISSAO_RELATORIOS}
+        )
+        self.assertResposta(
+            self.pedir_pdf(servico="tomada"),
+            400,
+            {"servico": ["Serviço não encontrado."]}
+        )
+
+    def test_nome_do_arquivo(self):
+        self.assertDisposicao(
+            {"data_inicio": "2026-11-01", "data_fim": "2026-11-15"},
+            "inline",
+            "relatorio_servicos_sintetico_2026-11-01_2026-11-15.pdf"
+        )
+
+    def test_ranking_com_os_totais(self):
+        self.preparar()
+
+        texto = self.texto()
+
+        for trecho in (
+            "RELATÓRIO DE SERVIÇOS MAIS ORÇADOS",
+            "Sintético",
+            "Serviço: Todos",
+            "Serviço Itens Valor total",
+            "Instalação de tomada 2 R$ 960,00",
+            "Passagem de cabo 1 R$ 4,13",
+            "Total 3 R$ 964,13",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+    def test_filtro_aparece_com_o_nome_do_servico(self):
+        self.preparar()
+
+        texto = self.texto(servico=str(self.servico_fixo_metro.id))
+
+        self.assertIn("Serviço: Passagem de cabo", texto)
+        self.assertIn("Total 1 R$ 4,13", texto)
+
+    def test_analitico_com_a_quantidade_e_a_unidade(self):
+        self.preparar()
+
+        texto = self.texto(modo="ANALITICO")
+
+        for trecho in (
+            "Analítico",
+            "Serviço Orç. Cliente Aprovação Quantidade Unidade Valor",
+            "João da Silva",
+            "03/11/2026 12:00",
+            "10 Unidade R$ 800,00",
+            "0,33 Metro R$ 4,13",
+        ):
+            with self.subTest(trecho):
+                self.assertIn(trecho, texto)
+
+    def test_sem_ver_valores_o_pdf_nao_mostra_valores(self):
+        usuario = criar_usuario_relatorios(
+            "pdf.servicos.sem.valores@prestserv.test",
+            permissoes=("ver_todos_orcamentos",)
+        )
+        self.preparar()
+
+        for modo in ("SINTETICO", "ANALITICO"):
+            with self.subTest(modo):
+                texto = self.texto(usuario, modo=modo)
+
+                self.assertNotIn("R$", texto)
+                self.assertNotIn("Valor", texto)
+                self.assertIn("Instalação de tomada", texto)
+
+        self.assertIn("Total 3", self.texto(usuario))
+
+    def test_periodo_vazio_mostra_a_mensagem(self):
+        for modo in ("SINTETICO", "ANALITICO"):
+            with self.subTest(modo):
+                self.assertIn(SEM_REGISTROS, self.texto(modo=modo))

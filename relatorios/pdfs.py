@@ -32,9 +32,11 @@ from orcamentos.pdfs import (
     COR_SECUNDARIA,
     COR_TEXTO_SECUNDARIO,
     NOME_SISTEMA,
+    UNIDADES_MEDIDA_LABEL,
     desenhar_rodape,
     montar_cabecalho_empresa,
 )
+from servicos.models import Servico
 
 
 # A largura útil da página, com as margens da proposta.
@@ -152,6 +154,19 @@ def formatar_tempo(segundos):
 
 def formatar_sim_nao(valor):
     return "Sim" if valor else "Não"
+
+
+def formatar_quantidade(valor):
+    # Sem casas quando inteira, como na proposta: "3" ou "0,33".
+    if valor is None:
+        return TRACO
+
+    quantidade = Decimal(valor)
+
+    if quantidade == quantidade.to_integral():
+        return str(int(quantidade))
+
+    return f"{quantidade:.2f}".replace(".", ",")
 
 
 # Montagem
@@ -658,6 +673,125 @@ def gerar_pdf_relatorio_ordens_servico(dados):
                     filtros["status"]
                 ) if filtros["status"] else None
             ),
+        ],
+        corpo
+    )
+
+
+# Relatório de serviços mais orçados
+
+def corpo_servicos_sintetico(dados):
+    linhas = dados["servicos"]
+
+    if not linhas:
+        return []
+
+    totais = dados["totais"]
+
+    colunas = [
+        Coluna("Serviço", 4, lambda linha: linha["servico_nome"]),
+        Coluna(
+            "Itens",
+            1.3,
+            lambda linha: str(linha["quantidade_itens"]),
+            True
+        ),
+    ]
+
+    texto_totais = ["Total", str(totais["quantidade_itens"])]
+
+    if "valor_total" in totais:
+        colunas.append(
+            Coluna(
+                "Valor total",
+                1.8,
+                lambda linha: formatar_moeda(linha["valor_total"]),
+                True
+            )
+        )
+
+        texto_totais.append(formatar_moeda(totais["valor_total"]))
+
+    return [
+        Spacer(1, 6),
+        montar_tabela(colunas, linhas, totais=texto_totais),
+    ]
+
+
+def corpo_servicos_analitico(dados):
+    linhas = dados["itens"]
+
+    if not linhas:
+        return []
+
+    colunas = [
+        Coluna("Serviço", 2.6, lambda linha: linha["servico_nome"]),
+        Coluna("Orç.", 0.9, lambda linha: str(linha["orcamento"]), True),
+        Coluna(
+            "Cliente",
+            2.4,
+            lambda linha: linha["cliente_nome"] or TRACO
+        ),
+        Coluna(
+            "Aprovação",
+            1.7,
+            lambda linha: formatar_data_hora(linha["decisao_em"])
+        ),
+        Coluna(
+            "Quantidade",
+            1.4,
+            lambda linha: formatar_quantidade(linha["quantidade"]),
+            True
+        ),
+        Coluna(
+            "Unidade",
+            1.5,
+            lambda linha: formatar_rotulo(
+                UNIDADES_MEDIDA_LABEL,
+                linha["unidade_medida"]
+            )
+        ),
+    ]
+
+    if "valor" in linhas[0]:
+        colunas.append(
+            Coluna(
+                "Valor",
+                1.6,
+                lambda linha: formatar_moeda(linha["valor"]),
+                True
+            )
+        )
+
+    return [
+        Spacer(1, 6),
+        montar_tabela(colunas, linhas),
+    ]
+
+
+def gerar_pdf_relatorio_servicos(dados):
+    corpo = (
+        corpo_servicos_analitico(dados)
+        if dados["modo"] == "ANALITICO"
+        else corpo_servicos_sintetico(dados)
+    )
+
+    # O serviço do filtro pelo nome atual do catálogo.
+    nome_servico = None
+
+    if dados["filtros"]["servico"] is not None:
+        nome_servico = (
+            Servico.objects
+            .filter(pk=dados["filtros"]["servico"])
+            .values_list("nome", flat=True)
+            .first()
+        )
+
+    return gerar_pdf_relatorio(
+        "Relatório de serviços mais orçados",
+        dados,
+        [
+            ("Serviço", nome_servico),
         ],
         corpo
     )
