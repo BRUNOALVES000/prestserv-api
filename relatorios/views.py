@@ -34,6 +34,7 @@ from .serializers import (
     FiltroRelatorioOrcamentosSerializer,
     InicioGeralLeituraSerializer,
     InicioTecnicoLeituraSerializer,
+    RelatorioOrcamentosAnaliticoLeituraSerializer,
     RelatorioOrcamentosSinteticoLeituraSerializer,
 )
 
@@ -326,14 +327,38 @@ def orcamentos_do_relatorio(usuario, filtros, hoje):
 def montar_relatorio_orcamentos(usuario, filtros, hoje):
     orcamentos = orcamentos_do_relatorio(usuario, filtros, hoje)
 
-    decisoes = resumir_decisoes(orcamentos)
-
-    return {
-        "modo": ModoRelatorioEnum.SINTETICO.value,
+    dados = {
+        "modo": filtros["modo"],
         "periodo": eco_do_periodo(filtros),
         "filtros": {
             "status": filtros.get("status"),
         },
+    }
+
+    if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value:
+        dados["orcamentos"] = [
+            {
+                "id": orcamento.id,
+                "cliente_nome": orcamento.cliente_nome,
+                "concluido_em": orcamento.concluido_em,
+                "status": orcamento.status,
+                "esta_vencido": orcamento.situacao == VENCIDO,
+                "valor_total": orcamento.valor_total,
+                "decisao_em": orcamento.decisao_em,
+                "motivo_reprovacao": orcamento.motivo_reprovacao,
+                "descricao_motivo_reprovacao": (
+                    orcamento.descricao_motivo_reprovacao
+                ),
+            }
+            for orcamento in orcamentos.order_by("concluido_em", "id")
+        ]
+
+        return dados
+
+    decisoes = resumir_decisoes(orcamentos)
+
+    return {
+        **dados,
         "quantidade": orcamentos.count(),
         "por_status": contar_por_situacao(
             orcamentos,
@@ -364,7 +389,13 @@ class RelatorioOrcamentosView(
             FiltroRelatorioOrcamentosSerializer
         )
 
-        serializer = RelatorioOrcamentosSinteticoLeituraSerializer(
+        classe_serializer = (
+            RelatorioOrcamentosAnaliticoLeituraSerializer
+            if filtros["modo"] == ModoRelatorioEnum.ANALITICO.value
+            else RelatorioOrcamentosSinteticoLeituraSerializer
+        )
+
+        serializer = classe_serializer(
             montar_relatorio_orcamentos(
                 request.user,
                 filtros,

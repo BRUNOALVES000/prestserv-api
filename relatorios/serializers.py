@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from uteis.serializadores import CamposRestritosMixin
 
-from .enums import StatusRelatorioOrcamentoEnum
+from .enums import ModoRelatorioEnum, StatusRelatorioOrcamentoEnum
 from .periodo import mes_de
 
 
@@ -16,6 +16,14 @@ MENSAGEM_DATA_INVALIDA = "Informe uma data válida, no formato AAAA-MM-DD."
 # como ausente, e um parâmetro desconhecido é ignorado.
 
 class FiltroRelatorioSerializer(serializers.Serializer):
+    modo = serializers.ChoiceField(
+        choices=[
+            (item.value, item.value)
+            for item in ModoRelatorioEnum
+        ],
+        required=False,
+        default=ModoRelatorioEnum.SINTETICO.value
+    )
     data_inicio = serializers.DateField(
         required=False,
         error_messages={"invalid": MENSAGEM_DATA_INVALIDA}
@@ -191,3 +199,35 @@ class RelatorioOrcamentosSinteticoLeituraSerializer(
         allow_null=True
     )
     motivos_reprovacao = ContagemMotivoLeituraSerializer(many=True)
+
+
+class LinhaOrcamentoLeituraSerializer(
+    CamposRestritosMixin,
+    serializers.Serializer
+):
+    permissao_campos_restritos = PERMISSAO_VALORES
+
+    campos_restritos = (
+        "valor_total",
+    )
+
+    id = serializers.IntegerField()
+    cliente_nome = serializers.CharField()
+    concluido_em = serializers.DateTimeField()
+    status = serializers.CharField()
+    esta_vencido = serializers.BooleanField()
+    valor_total = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        allow_null=True
+    )
+    decisao_em = serializers.DateTimeField(allow_null=True)
+    motivo_reprovacao = serializers.CharField(allow_blank=True)
+    descricao_motivo_reprovacao = serializers.CharField(allow_blank=True)
+
+
+class RelatorioOrcamentosAnaliticoLeituraSerializer(serializers.Serializer):
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosOrcamentosLeituraSerializer()
+    orcamentos = LinhaOrcamentoLeituraSerializer(many=True)

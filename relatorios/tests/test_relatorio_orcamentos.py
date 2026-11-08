@@ -390,3 +390,147 @@ class RelatorioOrcamentosHojeTests(RelatorioOrcamentosTestCase):
             self.relatorio(ROTA, dia=HOJE, **outubro)["por_status"],
             por_status(VENCIDO=1)
         )
+
+
+def linha_analitica(orcamento_id, concluido_em, status, **campos):
+    return {
+        "id": orcamento_id,
+        "cliente_nome": "João da Silva",
+        "concluido_em": concluido_em,
+        "status": status,
+        "esta_vencido": False,
+        "valor_total": "240.00",
+        "decisao_em": None,
+        "motivo_reprovacao": "",
+        "descricao_motivo_reprovacao": "",
+        **campos,
+    }
+
+
+class RelatorioOrcamentosModoTests(RelatorioOrcamentosTestCase):
+    def test_modo_fora_da_lista_e_recusado(self):
+        self.assertResposta(
+            self.pedir_relatorio(ROTA, modo="DETALHADO"),
+            400,
+            {"modo": ["\"DETALHADO\" não é um escolha válida."]}
+        )
+
+    def test_sem_o_modo_vale_o_sintetico(self):
+        self.aprovado_em(date(2026, 11, 3))
+
+        self.assertEqual(
+            self.relatorio(ROTA),
+            self.relatorio(ROTA, modo="SINTETICO")
+        )
+        self.assertEqual(self.relatorio(ROTA)["modo"], "SINTETICO")
+
+
+class RelatorioOrcamentosAnaliticoTests(RelatorioOrcamentosTestCase):
+    def analitico(self, usuario=None, **parametros):
+        return self.relatorio(ROTA, usuario, modo="ANALITICO", **parametros)
+
+    def test_uma_linha_por_proposta_na_ordem_da_conclusao(self):
+        # A proposta concluída antes vem antes, mesmo com o id maior.
+        depois = self.aprovado_em(date(2026, 11, 5), time(9, 30))
+        antes = self.a_enviar_em(date(2026, 11, 3), time(15, 0))
+        mesmo_instante = self.a_enviar_em(date(2026, 11, 5), time(9, 30))
+
+        # Consultado em 06/11, com as propostas ainda na validade.
+        self.assertEqual(self.analitico(dia=date(2026, 11, 6)), {
+            "modo": "ANALITICO",
+            "periodo": {"data_inicio": "2026-11-01", "data_fim": "2026-11-30"},
+            "filtros": {"status": None},
+            "orcamentos": [
+                linha_analitica(
+                    antes,
+                    "2026-11-03T15:00:00-03:00",
+                    "A_ENVIAR"
+                ),
+                linha_analitica(
+                    depois,
+                    "2026-11-05T09:30:00-03:00",
+                    "APROVADO",
+                    decisao_em="2026-11-05T09:30:00-03:00"
+                ),
+                linha_analitica(
+                    mesmo_instante,
+                    "2026-11-05T09:30:00-03:00",
+                    "A_ENVIAR"
+                ),
+            ],
+        })
+
+    def test_vencido_vem_com_o_status_e_a_marca_de_vencido(self):
+        orcamento_id = self.aguardando_em(date(2026, 11, 2))
+
+        self.assertEqual(self.analitico()["orcamentos"], [
+            linha_analitica(
+                orcamento_id,
+                "2026-11-02T12:00:00-03:00",
+                "AGUARDANDO_APROVACAO",
+                esta_vencido=True
+            ),
+        ])
+
+    def test_reprovacao_traz_a_data_da_decisao_o_motivo_e_a_descricao(self):
+        orcamento_id = self.aguardando_em(date(2026, 11, 2))
+
+        # 23:59 locais, que no UTC já é o dia seguinte.
+        with self.em(date(2026, 11, 6), time(23, 59)):
+            self.reprovar(orcamento_id, "OUTRO", "Cliente adiou a obra")
+
+        self.assertEqual(self.analitico()["orcamentos"], [
+            linha_analitica(
+                orcamento_id,
+                "2026-11-02T12:00:00-03:00",
+                "REPROVADO",
+                decisao_em="2026-11-06T23:59:00-03:00",
+                motivo_reprovacao="OUTRO",
+                descricao_motivo_reprovacao="Cliente adiou a obra"
+            ),
+        ])
+
+    def test_filtro_status_vale_no_analitico(self):
+        self.a_enviar_em(date(2026, 11, 2))
+        recente = self.a_enviar_em(date(2026, 11, 15))
+        self.aprovado_em(date(2026, 11, 3))
+
+        dados = self.analitico(status="A_ENVIAR")
+
+        self.assertEqual(dados["filtros"], {"status": "A_ENVIAR"})
+        self.assertEqual(
+            [linha["id"] for linha in dados["orcamentos"]],
+            [recente]
+        )
+
+    def test_mesmo_periodo_e_filtros_do_sintetico(self):
+        self.aprovado_em(date(2026, 10, 30))
+        dentro = self.aprovado_em(date(2026, 11, 1), time(0, 0, 30))
+        self.aprovado_em(date(2026, 11, 10), time(23, 59))
+
+        dados = self.analitico(
+            data_inicio="2026-11-01",
+            data_fim="2026-11-09"
+        )
+
+        self.assertEqual(
+            [linha["id"] for linha in dados["orcamentos"]],
+            [dentro]
+        )
+
+    def test_sem_ver_valores_o_valor_total_nao_vem(self):
+        usuario = criar_usuario_relatorios(
+            "analitico.sem.valores@prestserv.test",
+            permissoes=("ver_todos_orcamentos",)
+        )
+        self.aprovado_em(date(2026, 11, 3))
+
+        dados = self.analitico(usuario)
+
+        self.assertEqual(len(dados["orcamentos"]), 1)
+        self.assertEqual(chaves_com_texto(dados, "valor"), set())
+
+    def test_periodo_vazio_tem_a_lista_vazia(self):
+        self.aprovado_em(date(2026, 10, 3))
+
+        self.assertEqual(self.analitico()["orcamentos"], [])
