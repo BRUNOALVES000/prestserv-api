@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Case, CharField, Count, F, Q, Sum, Value, When
 
-from orcamentos.enums import StatusOrcamentoEnum
+from orcamentos.enums import MotivoReprovacaoEnum, StatusOrcamentoEnum
 from ordens_servico.enums import StatusOrdemServicoEnum
 
 from .enums import StatusRelatorioOrcamentoEnum
@@ -125,6 +125,29 @@ def resumir_decisoes(queryset):
             dados["reprovados"]
         ),
     }
+
+
+def contar_motivos_reprovacao(queryset):
+    """
+    A quantidade de reprovados por motivo, com todos os motivos, na ordem
+    do enum, e os sem reprovação em zero.
+    """
+    contagens = dict(
+        queryset
+        .filter(status=REPROVADO)
+        .order_by()
+        .values("motivo_reprovacao")
+        .annotate(quantidade=Count("id"))
+        .values_list("motivo_reprovacao", "quantidade")
+    )
+
+    return [
+        {
+            "motivo": motivo.value,
+            "quantidade": contagens.get(motivo.value, 0),
+        }
+        for motivo in MotivoReprovacaoEnum
+    ]
 
 
 def contar_decisoes_por_mes(queryset, meses):

@@ -13,22 +13,28 @@ from ordens_servico.visibilidade import filtrar_ordens_servico_visiveis
 
 from .consultas import (
     STATUS_OS_EM_ABERTO,
+    anotar_situacao,
     contar_atrasadas,
     contar_decisoes_por_mes,
+    contar_motivos_reprovacao,
     contar_ordens_servico_por_status,
     contar_por_situacao,
     filtro_atrasada,
     resumir_decisoes,
 )
 from .enums import (
+    ModoRelatorioEnum,
     PainelInicioEnum,
     StatusRelatorioOrcamentoEnum,
     TipoItemAtencaoEnum,
 )
 from .periodo import intervalo, mes_de, ultimos_meses
+from .permissoes import PermissaoVerRelatorios
 from .serializers import (
+    FiltroRelatorioOrcamentosSerializer,
     InicioGeralLeituraSerializer,
     InicioTecnicoLeituraSerializer,
+    RelatorioOrcamentosSinteticoLeituraSerializer,
 )
 
 
@@ -268,6 +274,104 @@ class InicioPainelView(
                 montar_inicio_tecnico(request.user, hoje),
                 context={"request": request}
             )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+# Relatórios
+
+def ler_filtros(request, classe_serializer):
+    """Os filtros validados dos parâmetros da URL, ou o 400."""
+    serializer = classe_serializer(
+        data=request.query_params
+    )
+    serializer.is_valid(
+        raise_exception=True
+    )
+
+    return serializer.validated_data
+
+
+def eco_do_periodo(filtros):
+    return {
+        "data_inicio": filtros["data_inicio"],
+        "data_fim": filtros["data_fim"],
+    }
+
+
+def orcamentos_do_relatorio(usuario, filtros, hoje):
+    """
+    Os orçamentos visíveis com a data da proposta no período, anotados com
+    a situação de hoje e restritos à situação do filtro.
+    """
+    inicio, fim = intervalo(filtros["data_inicio"], filtros["data_fim"])
+
+    orcamentos = anotar_situacao(
+        orcamentos_visiveis(usuario).filter(
+            concluido_em__gte=inicio,
+            concluido_em__lt=fim,
+        ),
+        hoje
+    )
+
+    if filtros.get("status"):
+        orcamentos = orcamentos.filter(situacao=filtros["status"])
+
+    return orcamentos
+
+
+def montar_relatorio_orcamentos(usuario, filtros, hoje):
+    orcamentos = orcamentos_do_relatorio(usuario, filtros, hoje)
+
+    decisoes = resumir_decisoes(orcamentos)
+
+    return {
+        "modo": ModoRelatorioEnum.SINTETICO.value,
+        "periodo": eco_do_periodo(filtros),
+        "filtros": {
+            "status": filtros.get("status"),
+        },
+        "quantidade": orcamentos.count(),
+        "por_status": contar_por_situacao(
+            orcamentos,
+            hoje,
+            tuple(item.value for item in StatusRelatorioOrcamentoEnum)
+        ),
+        "valor_aprovado": decisoes["valor_aprovado"],
+        "taxa_aprovacao": decisoes["taxa_aprovacao"],
+        "motivos_reprovacao": contar_motivos_reprovacao(orcamentos),
+    }
+
+
+class RelatorioOrcamentosView(
+    APIView
+):
+    # A permissão vem antes da validação dos filtros.
+    permission_classes = (
+        IsAuthenticated,
+        PermissaoVerRelatorios,
+    )
+
+    def get(
+        self,
+        request
+    ):
+        filtros = ler_filtros(
+            request,
+            FiltroRelatorioOrcamentosSerializer
+        )
+
+        serializer = RelatorioOrcamentosSinteticoLeituraSerializer(
+            montar_relatorio_orcamentos(
+                request.user,
+                filtros,
+                timezone.localdate()
+            ),
+            context={"request": request}
+        )
 
         return Response(
             serializer.data,

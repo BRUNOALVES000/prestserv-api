@@ -1,6 +1,11 @@
 from enum import Enum
 
 
+class ModoRelatorioEnum(Enum):
+    SINTETICO = "SINTETICO"
+    ANALITICO = "ANALITICO"
+
+
 # Situação do orçamento nos números: VENCIDO no lugar do status, quando a
 # proposta a enviar ou aguardando aprovação passou da validade.
 class StatusRelatorioOrcamentoEnum(Enum):

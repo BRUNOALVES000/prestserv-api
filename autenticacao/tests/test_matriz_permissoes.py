@@ -313,11 +313,16 @@ MATRIZ_ORDENS_SERVICO = (
     ),
 )
 
-# O Início é de todo usuário logado, com o conteúdo pelas permissões.
+# O Início é de todo usuário logado, com o conteúdo pelas permissões. Os
+# relatórios são só de quem pode vê-los: o gestor e o superusuário.
 MATRIZ_RELATORIOS = (
     Linha(
         "inicio-painel", "get",
         None, (401, 200, 200, 200, 200)
+    ),
+    Linha(
+        "relatorios-orcamentos", "get",
+        None, (401, 200, 403, 403, 200)
     ),
 )
 

@@ -1,9 +1,73 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from uteis.serializadores import CamposRestritosMixin
 
+from .enums import StatusRelatorioOrcamentoEnum
+from .periodo import mes_de
+
 
 PERMISSAO_VALORES = "orcamentos.ver_valores_orcamento"
+
+MENSAGEM_DATA_INVALIDA = "Informe uma data válida, no formato AAAA-MM-DD."
+
+
+# Entrada: os filtros, lidos dos parâmetros da URL. Um parâmetro vazio vale
+# como ausente, e um parâmetro desconhecido é ignorado.
+
+class FiltroRelatorioSerializer(serializers.Serializer):
+    data_inicio = serializers.DateField(
+        required=False,
+        error_messages={"invalid": MENSAGEM_DATA_INVALIDA}
+    )
+    data_fim = serializers.DateField(
+        required=False,
+        error_messages={"invalid": MENSAGEM_DATA_INVALIDA}
+    )
+
+    def validate(self, dados):
+        data_inicio = dados.get("data_inicio")
+        data_fim = dados.get("data_fim")
+
+        # As duas datas ou nenhuma. Sem nenhuma, vale o mês atual, no fuso
+        # da API.
+        if data_inicio is None and data_fim is None:
+            (
+                dados["data_inicio"],
+                dados["data_fim"],
+            ) = mes_de(timezone.localdate())
+
+            return dados
+
+        if data_fim is None:
+            raise serializers.ValidationError({
+                "data_fim": ["Informe também a data final do período."]
+            })
+
+        if data_inicio is None:
+            raise serializers.ValidationError({
+                "data_inicio": ["Informe também a data inicial do período."]
+            })
+
+        if data_fim < data_inicio:
+            raise serializers.ValidationError({
+                "data_fim": [
+                    "A data final não pode ser anterior à data inicial."
+                ]
+            })
+
+        return dados
+
+
+class FiltroRelatorioOrcamentosSerializer(FiltroRelatorioSerializer):
+    # A situação do orçamento: VENCIDO não é um status do model.
+    status = serializers.ChoiceField(
+        choices=[
+            (item.value, item.value)
+            for item in StatusRelatorioOrcamentoEnum
+        ],
+        required=False
+    )
 
 
 # Saída: partes comuns
@@ -89,3 +153,41 @@ class InicioTecnicoLeituraSerializer(serializers.Serializer):
     hoje = serializers.DateField()
     orcamentos = InicioOrcamentosTecnicoLeituraSerializer(required=False)
     ordens_servico = InicioOrdensServicoLeituraSerializer(required=False)
+
+
+# Saída: relatório de orçamentos
+
+class FiltrosOrcamentosLeituraSerializer(serializers.Serializer):
+    status = serializers.CharField(allow_null=True)
+
+
+class ContagemMotivoLeituraSerializer(serializers.Serializer):
+    motivo = serializers.CharField()
+    quantidade = serializers.IntegerField()
+
+
+class RelatorioOrcamentosSinteticoLeituraSerializer(
+    CamposRestritosMixin,
+    serializers.Serializer
+):
+    permissao_campos_restritos = PERMISSAO_VALORES
+
+    campos_restritos = (
+        "valor_aprovado",
+    )
+
+    modo = serializers.CharField()
+    periodo = PeriodoLeituraSerializer()
+    filtros = FiltrosOrcamentosLeituraSerializer()
+    quantidade = serializers.IntegerField()
+    por_status = ContagemStatusLeituraSerializer(many=True)
+    valor_aprovado = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2
+    )
+    taxa_aprovacao = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        allow_null=True
+    )
+    motivos_reprovacao = ContagemMotivoLeituraSerializer(many=True)

@@ -1,8 +1,11 @@
 from contextlib import nullcontext
 from datetime import date, time
 
+from django.contrib.auth.models import Permission
+
 from orcamentos.tests.base import (
     criar_colaborador_do_grupo,
+    criar_usuario,
     instante_local,
     relogio_em,
     url,
@@ -12,6 +15,34 @@ from ordens_servico.tests.base import OrdemServicoTestCase
 
 # O dia de "hoje" da maioria dos testes, no meio do mês.
 HOJE = date(2026, 11, 18)
+
+MENSAGEM_SEM_PERMISSAO_RELATORIOS = (
+    "O usuário não possui permissão para ver os relatórios."
+)
+
+MENSAGEM_DATA_INVALIDA = "Informe uma data válida, no formato AAAA-MM-DD."
+
+
+def permissao_ver_relatorios():
+    return Permission.objects.get(
+        content_type__app_label="relatorios",
+        codename="ver_relatorios",
+    )
+
+
+def criar_usuario_relatorios(username, permissoes=()):
+    """
+    Usuário com a permissão de ver os relatórios e só as permissões de
+    orçamento dadas, sem as de ver todos.
+    """
+    usuario = criar_usuario(
+        username,
+        permissoes=permissoes,
+        ver_todos=False
+    )
+    usuario.user_permissions.add(permissao_ver_relatorios())
+
+    return usuario
 
 
 def chaves_com_texto(dados, texto):
@@ -77,6 +108,42 @@ class RelatoriosTestCase(OrdemServicoTestCase):
 
         with relogio:
             return self.como(usuario).get(url(nome), parametros or {})
+
+    def pedir_relatorio(
+        self,
+        nome,
+        usuario=None,
+        dia=HOJE,
+        hora=time(12, 0),
+        **parametros
+    ):
+        """A resposta do relatório, pelo gestor do grupo por padrão."""
+        return self.obter(
+            nome,
+            usuario or self.gestor_do_grupo.usuario,
+            parametros,
+            instante=instante_local(dia, hora)
+        )
+
+    def relatorio(
+        self,
+        nome,
+        usuario=None,
+        dia=HOJE,
+        hora=time(12, 0),
+        **parametros
+    ):
+        resposta = self.pedir_relatorio(
+            nome,
+            usuario,
+            dia,
+            hora,
+            **parametros
+        )
+
+        self.assertResposta(resposta, 200)
+
+        return resposta.json()
 
     def inicio(self, usuario=None, dia=HOJE, hora=time(12, 0)):
         resposta = self.obter(
