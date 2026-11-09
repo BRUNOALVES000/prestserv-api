@@ -202,7 +202,7 @@ class RelatorioOrdensServicoSinteticoTests(RelatorioOrdensServicoTestCase):
         self.concluida(date(2026, 11, 6), time(8, 0), time(9, 0), rafael)
         self.concluida(date(2026, 11, 7), time(8, 0), time(9, 30), rafael)
         self.os_em(
-            "EM_EXECUCAO",
+            "AGUARDANDO_EXECUCAO",
             date(2026, 11, 10),
             tecnico=rafael,
             data=date(2026, 11, 12)
@@ -340,7 +340,7 @@ class RelatorioOrdensServicoAtrasadaTests(RelatorioOrdensServicoTestCase):
         ontem = HOJE - timedelta(days=1)
 
         atrasada = self.os_em("AGUARDANDO_EXECUCAO", ontem, data=ontem)
-        no_prazo = self.os_em("EM_EXECUCAO", ontem, data=HOJE)
+        no_prazo = self.os_em("AGUARDANDO_EXECUCAO", ontem, data=HOJE)
 
         for hora in (time(12, 0), time(23, 30)):
             with self.subTest(hora=hora):
@@ -352,6 +352,27 @@ class RelatorioOrdensServicoAtrasadaTests(RelatorioOrdensServicoTestCase):
                     {linha["id"]: linha["atrasada"] for linha in linhas},
                     {atrasada.id: True, no_prazo.id: False}
                 )
+
+    def test_em_execucao_e_pausada_com_a_data_passada_nao_estao_atrasadas(
+        self
+    ):
+        # A data prevista é o dia agendado para começar: a OS já iniciada
+        # não está atrasada, mesmo depois dele.
+        dia = HOJE - timedelta(days=5)
+
+        em_execucao = self.os_em("EM_EXECUCAO", dia, data=dia)
+        pausada = self.os_em("PAUSADA", dia, data=dia)
+
+        linhas = self.relatorio(ROTA, modo="ANALITICO")["ordens_servico"]
+
+        self.assertEqual(
+            {linha["id"]: linha["atrasada"] for linha in linhas},
+            {em_execucao.id: False, pausada.id: False}
+        )
+        self.assertEqual(
+            self.relatorio(ROTA)["tecnicos"],
+            [linha_tecnico(self.tecnico, em_aberto=2)]
+        )
 
     def test_concluida_com_a_data_passada_nao_esta_atrasada(self):
         dia = HOJE - timedelta(days=5)

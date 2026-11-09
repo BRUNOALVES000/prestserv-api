@@ -324,11 +324,11 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
         return ordem_servico
 
     def preparar(self):
-        # Rafael: uma concluída em 1 h 30 min e uma atrasada. Sem técnico:
-        # uma em definição.
+        # Rafael: uma concluída em 1 h 30 min e uma atrasada, que aguarda a
+        # execução desde 12/11. Sem técnico: uma em definição.
         self.concluida_em_uma_hora_e_meia()
         self.os_em(
-            "EM_EXECUCAO",
+            "AGUARDANDO_EXECUCAO",
             date(2026, 11, 10),
             data=date(2026, 11, 12)
         )
@@ -395,7 +395,7 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
             "Analítico",
             "Nº Orç. Cliente Técnico Status",
             "Concluída",
-            "Em execução",
+            "Aguardando execução",
             "Definição",
             "Sim",
             "Não",
@@ -403,6 +403,17 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
         ):
             with self.subTest(trecho):
                 self.assertIn(trecho, texto)
+
+    def test_em_execucao_com_a_data_passada_nao_esta_atrasada(self):
+        dia = date(2026, 11, 10)
+
+        self.os_em("EM_EXECUCAO", dia, data=dia)
+
+        texto = self.texto(modo="ANALITICO")
+
+        self.assertIn("Não", texto)
+        self.assertNotIn("Sim", texto)
+        self.assertIn("Total 0 1 0 0 —", self.texto())
 
     def test_formato_do_tempo(self):
         for segundos, esperado in (

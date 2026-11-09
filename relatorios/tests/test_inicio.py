@@ -473,15 +473,32 @@ class InicioOrdensServicoTests(RelatoriosTestCase):
         ontem = HOJE - timedelta(days=1)
 
         self.os_em("AGUARDANDO_EXECUCAO", ontem, data=ontem)
-        self.os_em("EM_EXECUCAO", ontem, data=HOJE)
-        self.os_em("PAUSADA", ontem, data=ontem)
+        self.os_em("AGUARDANDO_EXECUCAO", ontem, data=HOJE)
 
         for hora in (time(12, 0), time(23, 30)):
             with self.subTest(hora=hora):
                 self.assertEqual(
                     self.inicio(hora=hora)["ordens_servico"]["atrasadas"],
-                    2
+                    1
                 )
+
+    def test_em_execucao_e_pausada_com_a_data_passada_nao_estao_atrasadas(
+        self
+    ):
+        # A data prevista é o dia agendado para começar: a OS já iniciada
+        # não está atrasada, mesmo depois dele.
+        dia = HOJE - timedelta(days=5)
+
+        self.os_do_cliente_em("EM_EXECUCAO", dia, data=dia)
+        self.os_do_cliente_em("PAUSADA", dia, data=dia)
+
+        dados = self.inicio()
+
+        self.assertEqual(dados["ordens_servico"], {
+            "em_aberto_por_status": em_aberto(EM_EXECUCAO=1, PAUSADA=1),
+            "atrasadas": 0,
+        })
+        self.assertEqual(dados["atencao"], [])
 
     def test_concluida_e_cancelada_com_a_data_passada_nao_estao_atrasadas(
         self
@@ -515,12 +532,18 @@ class InicioOrdensServicoTecnicoTests(RelatoriosTestCase):
 
         self.os_em("AGUARDANDO_EXECUCAO", tecnico=tecnico)
         self.os_em("AGUARDANDO_EXECUCAO", ontem, tecnico=tecnico, data=ontem)
-        self.os_em("EM_EXECUCAO", tecnico=tecnico)
+        # Iniciada depois da data prevista: em aberto, mas não atrasada.
+        self.os_em("EM_EXECUCAO", ontem, tecnico=tecnico, data=ontem)
         self.os_em("PAUSADA", tecnico=tecnico)
         self.os_em("CONCLUIDA", tecnico=tecnico)
 
         # A OS de outro técnico e a OS em definição ficam fora.
-        self.os_em("EM_EXECUCAO", ontem, tecnico=self.tecnico, data=ontem)
+        self.os_em(
+            "AGUARDANDO_EXECUCAO",
+            ontem,
+            tecnico=self.tecnico,
+            data=ontem
+        )
         self.os_em("DEFINICAO")
 
         dados = self.inicio(tecnico.usuario)
@@ -574,7 +597,7 @@ class InicioAtencaoTests(RelatoriosTestCase):
         orcamento_1 = self.aguardando_em(tres_dias, time(18, 0))
         orcamento_2 = self.aguardando_em(tres_dias, time(9, 0))
         os_tres_dias = self.os_do_cliente_em(
-            "EM_EXECUCAO",
+            "AGUARDANDO_EXECUCAO",
             tres_dias,
             data=tres_dias
         )

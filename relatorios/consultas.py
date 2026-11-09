@@ -185,12 +185,13 @@ def contar_decisoes_por_mes(queryset, meses):
 
 def filtro_atrasada(hoje):
     """
-    A ordem de serviço atrasada: em aberto, com a data prevista anterior a
-    hoje. No dia da data prevista, ainda não está atrasada; a OS em
-    definição, sem data prevista, nunca está.
+    A ordem de serviço atrasada: aguardando a execução, com a data prevista
+    anterior a hoje. A data prevista é o dia agendado para começar o
+    serviço: no próprio dia, ainda não está atrasada, e a OS já iniciada,
+    em execução ou pausada, nunca está.
     """
     return Q(
-        status__in=STATUS_OS_EM_ABERTO,
+        status=StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO.value,
         data_prevista__lt=hoje,
     )
 
@@ -224,7 +225,8 @@ def contar_atrasadas(queryset, hoje):
 def esta_atrasada(ordem_servico, hoje):
     """A mesma regra do filtro_atrasada, para uma OS já carregada."""
     return (
-        ordem_servico.status in STATUS_OS_EM_ABERTO
+        ordem_servico.status
+        == StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO.value
         and ordem_servico.data_prevista is not None
         and ordem_servico.data_prevista < hoje
     )
