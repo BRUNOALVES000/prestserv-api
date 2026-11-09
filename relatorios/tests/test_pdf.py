@@ -159,7 +159,7 @@ class PdfRelatorioOrcamentosTests(PdfRelatorioTestCase):
             "RELATÓRIO DE ORÇAMENTOS",
             "Sintético",
             "Período: 01/11/2026 a 30/11/2026",
-            "Status: Todos",
+            "Situação: Todas",
             "Emitido em 18/11/2026 às 12:00",
             "Situação Quantidade",
             "Aguardando aprovação 0",
@@ -177,12 +177,15 @@ class PdfRelatorioOrcamentosTests(PdfRelatorioTestCase):
             with self.subTest(trecho):
                 self.assertIn(trecho, texto)
 
+        # O filtro dos orçamentos é a situação, como na tela.
+        self.assertNotIn("Status", texto)
+
     def test_filtro_de_status_aparece_com_o_rotulo(self):
         self.preparar()
 
         texto = self.texto(status="APROVADO")
 
-        self.assertIn("Status: Aprovado", texto)
+        self.assertIn("Situação: Aprovado", texto)
         self.assertIn("Total 3", texto)
         self.assertIn("Taxa de aprovação 100,00%", texto)
 
@@ -200,7 +203,7 @@ class PdfRelatorioOrcamentosTests(PdfRelatorioTestCase):
         for trecho in (
             "RELATÓRIO DE ORÇAMENTOS",
             "Analítico",
-            "Nº Cliente Conclusão Situação Valor Decisão Motivo",
+            "Nº Cliente Data da proposta Situação Valor Decisão Motivo",
             "João da Silva",
             "03/11/2026 12:00",
             "R$ 800,00",
@@ -238,7 +241,7 @@ class PdfRelatorioOrcamentosTests(PdfRelatorioTestCase):
         for numero, pagina in enumerate(paginas, start=1):
             with self.subTest(pagina=numero):
                 self.assertIn(
-                    "Nº Cliente Conclusão Situação Valor Decisão Motivo",
+                    "Nº Cliente Data da proposta Situação Valor Decisão Motivo",
                     normalizar_espacos(pagina)
                 )
                 self.assertIn(f"Página {numero}", pagina)
@@ -366,7 +369,7 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
             "Status: Todos",
             (
                 "Técnico Concluídas Em aberto Atrasadas Canceladas "
-                "Tempo médio"
+                "Tempo efetivo médio"
             ),
             "Rafael Técnico 1 1 1 0 1 h 30 min",
             "Sem técnico definido 0 1 0 0 —",
@@ -393,8 +396,10 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
 
         for trecho in (
             "Analítico",
-            "Nº Orç. Cliente Técnico Status",
-            "Concluída",
+            (
+                "Nº Orç. Cliente Técnico Status Criada Prevista Concluída "
+                "Tempo Atrasada"
+            ),
             "Aguardando execução",
             "Definição",
             "Sim",
@@ -521,13 +526,15 @@ class PdfRelatorioServicosTests(PdfRelatorioTestCase):
             "RELATÓRIO DE SERVIÇOS MAIS ORÇADOS",
             "Sintético",
             "Serviço: Todos",
-            "Serviço Itens Valor total",
-            "Instalação de tomada 2 R$ 960,00",
-            "Passagem de cabo 1 R$ 4,13",
+            "Posição Serviço Itens Valor",
+            "1º Instalação de tomada 2 R$ 960,00",
+            "2º Passagem de cabo 1 R$ 4,13",
             "Total 3 R$ 964,13",
         ):
             with self.subTest(trecho):
                 self.assertIn(trecho, texto)
+
+        self.assertNotIn("Valor total", texto)
 
     def test_filtro_aparece_com_o_nome_do_servico(self):
         self.preparar()
@@ -544,7 +551,7 @@ class PdfRelatorioServicosTests(PdfRelatorioTestCase):
 
         for trecho in (
             "Analítico",
-            "Serviço Orç. Cliente Aprovação Quantidade Unidade Valor",
+            "Serviço Orç. Cliente Aprovado em Quantidade Unidade Valor",
             "João da Silva",
             "03/11/2026 12:00",
             "10 Unidade R$ 800,00",

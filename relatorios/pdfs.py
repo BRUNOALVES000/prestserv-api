@@ -48,6 +48,8 @@ SEM_REGISTROS = "Nenhum registro no período."
 
 TODOS = "Todos"
 
+TODAS = "Todas"
+
 ROTULOS_MODO = {
     "SINTETICO": "Sintético",
     "ANALITICO": "Analítico",
@@ -298,7 +300,8 @@ def titulo_secao(texto):
 def texto_dos_filtros(dados, filtros):
     """
     A linha do período, dos filtros e da emissão. Os filtros vêm como
-    pares (rótulo, texto), com "Todos" quando vazios.
+    pares (rótulo, texto), com o texto do filtro vazio já preenchido, como
+    "Todos" ou "Todas".
     """
     periodo = dados["periodo"]
     emitido_em = timezone.localtime(timezone.now())
@@ -309,7 +312,7 @@ def texto_dos_filtros(dados, filtros):
             f"{formatar_data(periodo['data_fim'])}"
         ),
         *(
-            f"{rotulo}: {texto or TODOS}"
+            f"{rotulo}: {texto}"
             for rotulo, texto in filtros
         ),
         (
@@ -473,10 +476,14 @@ def corpo_orcamentos_analitico(dados):
 
     colunas = [
         Coluna("Nº", 0.8, lambda linha: str(linha["id"]), a_direita=True),
-        Coluna("Cliente", 3, lambda linha: linha["cliente_nome"] or TRACO),
         Coluna(
-            "Conclusão",
-            1.9,
+            "Cliente",
+            2.6,
+            lambda linha: linha["cliente_nome"] or TRACO
+        ),
+        Coluna(
+            "Data da proposta",
+            2.3,
             lambda linha: formatar_data_hora(linha["concluido_em"])
         ),
         Coluna("Situação", 2, texto_situacao_orcamento),
@@ -519,11 +526,11 @@ def gerar_pdf_relatorio_orcamentos(dados):
         dados,
         [
             (
-                "Status",
+                "Situação",
                 formatar_rotulo(
                     ROTULOS_SITUACAO_ORCAMENTO,
                     dados["filtros"]["status"]
-                ) if dados["filtros"]["status"] else None
+                ) if dados["filtros"]["status"] else TODAS
             ),
         ],
         corpo
@@ -549,14 +556,14 @@ def corpo_ordens_servico_sintetico(dados):
         Spacer(1, 6),
         montar_tabela(
             [
-                Coluna("Técnico", 3, texto_tecnico),
+                Coluna("Técnico", 2.7, texto_tecnico),
                 Coluna("Concluídas", 1.3, contagem("concluidas"), True),
                 Coluna("Em aberto", 1.3, contagem("em_aberto"), True),
                 Coluna("Atrasadas", 1.3, contagem("atrasadas"), True),
                 Coluna("Canceladas", 1.3, contagem("canceladas"), True),
                 Coluna(
-                    "Tempo médio",
-                    1.6,
+                    "Tempo efetivo médio",
+                    1.9,
                     lambda linha: formatar_tempo(
                         linha["tempo_efetivo_medio_segundos"]
                     ),
@@ -608,7 +615,7 @@ def corpo_ordens_servico_analitico(dados):
                     )
                 ),
                 Coluna(
-                    "Criação",
+                    "Criada",
                     1.6,
                     lambda linha: formatar_data_hora(linha["criado_em"])
                 ),
@@ -618,7 +625,7 @@ def corpo_ordens_servico_analitico(dados):
                     lambda linha: formatar_data(linha["data_prevista"])
                 ),
                 Coluna(
-                    "Conclusão",
+                    "Concluída",
                     1.6,
                     lambda linha: formatar_data_hora(linha["concluido_em"])
                 ),
@@ -665,13 +672,13 @@ def gerar_pdf_relatorio_ordens_servico(dados):
         "Relatório de ordens de serviço por técnico",
         dados,
         [
-            ("Técnico", nome_tecnico),
+            ("Técnico", nome_tecnico or TODOS),
             (
                 "Status",
                 formatar_rotulo(
                     ROTULOS_STATUS_ORDEM_SERVICO,
                     filtros["status"]
-                ) if filtros["status"] else None
+                ) if filtros["status"] else TODOS
             ),
         ],
         corpo
@@ -688,7 +695,14 @@ def corpo_servicos_sintetico(dados):
 
     totais = dados["totais"]
 
+    # A posição no ranking, na ordem da resposta: 1º, 2º...
+    linhas = [
+        {**linha, "posicao": f"{posicao}º"}
+        for posicao, linha in enumerate(linhas, start=1)
+    ]
+
     colunas = [
+        Coluna("Posição", 1, lambda linha: linha["posicao"]),
         Coluna("Serviço", 4, lambda linha: linha["servico_nome"]),
         Coluna(
             "Itens",
@@ -698,12 +712,12 @@ def corpo_servicos_sintetico(dados):
         ),
     ]
 
-    texto_totais = ["Total", str(totais["quantidade_itens"])]
+    texto_totais = ["Total", "", str(totais["quantidade_itens"])]
 
     if "valor_total" in totais:
         colunas.append(
             Coluna(
-                "Valor total",
+                "Valor",
                 1.8,
                 lambda linha: formatar_moeda(linha["valor_total"]),
                 True
@@ -733,7 +747,7 @@ def corpo_servicos_analitico(dados):
             lambda linha: linha["cliente_nome"] or TRACO
         ),
         Coluna(
-            "Aprovação",
+            "Aprovado em",
             1.7,
             lambda linha: formatar_data_hora(linha["decisao_em"])
         ),
@@ -791,7 +805,7 @@ def gerar_pdf_relatorio_servicos(dados):
         "Relatório de serviços mais orçados",
         dados,
         [
-            ("Serviço", nome_servico),
+            ("Serviço", nome_servico or TODOS),
         ],
         corpo
     )
