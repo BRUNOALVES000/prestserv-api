@@ -404,6 +404,30 @@ class PdfRelatorioOrdensServicoTests(PdfRelatorioTestCase):
             with self.subTest(trecho):
                 self.assertIn(trecho, texto)
 
+    def test_os_nunca_iniciada_mostra_o_tempo_como_traco(self):
+        iniciada = self.os_do_cliente_em(
+            "AGUARDANDO_EXECUCAO",
+            date(2026, 11, 17),
+            time(7, 0)
+        )
+
+        with self.em(date(2026, 11, 17), time(8, 0)):
+            self.assertResposta(self.iniciar(iniciada.id), 200)
+
+        # Iniciada: o tempo conta, e só a conclusão vem com o traço.
+        texto = self.texto(modo="ANALITICO")
+
+        self.assertIn("28 h", texto)
+        self.assertEqual(texto.count("—"), 1)
+
+        self.os_do_cliente_em("AGUARDANDO_EXECUCAO", date(2026, 11, 17))
+
+        # Nunca iniciada: a conclusão e o tempo vêm com o traço.
+        texto = self.texto(modo="ANALITICO")
+
+        self.assertNotIn("0 min", texto)
+        self.assertEqual(texto.count("—"), 3)
+
     def test_em_execucao_com_a_data_passada_nao_esta_atrasada(self):
         dia = date(2026, 11, 10)
 

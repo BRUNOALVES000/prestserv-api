@@ -332,7 +332,7 @@ class LinhaOrdemServicoLeituraSerializer(serializers.Serializer):
     criado_em = serializers.DateTimeField()
     data_prevista = serializers.DateField(allow_null=True)
     concluido_em = serializers.DateTimeField(allow_null=True)
-    tempo_efetivo_segundos = serializers.IntegerField()
+    tempo_efetivo_segundos = serializers.IntegerField(allow_null=True)
     atrasada = serializers.BooleanField()
 
 

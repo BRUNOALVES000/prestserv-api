@@ -20,7 +20,7 @@ from ordens_servico.visibilidade import filtrar_ordens_servico_visiveis
 from .consultas import (
     STATUS_OS_EM_ABERTO,
     anotar_situacao,
-    calcular_tempo_efetivo_segundos,
+    calcular_tempo_efetivo_se_iniciada,
     calcular_tempo_medio,
     contar_atrasadas,
     contar_decisoes_por_mes,
@@ -611,7 +611,7 @@ def montar_relatorio_ordens_servico(usuario, filtros, hoje):
                 "criado_em": ordem_servico.criado_em,
                 "data_prevista": ordem_servico.data_prevista,
                 "concluido_em": ordem_servico.concluido_em,
-                "tempo_efetivo_segundos": calcular_tempo_efetivo_segundos(
+                "tempo_efetivo_segundos": calcular_tempo_efetivo_se_iniciada(
                     ordem_servico
                 ),
                 "atrasada": esta_atrasada(ordem_servico, hoje),

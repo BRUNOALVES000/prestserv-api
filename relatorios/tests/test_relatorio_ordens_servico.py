@@ -428,7 +428,7 @@ class RelatorioOrdensServicoAnaliticoTests(RelatorioOrdensServicoTestCase):
                     "criado_em": "2026-11-01T08:00:00-03:00",
                     "data_prevista": None,
                     "concluido_em": None,
-                    "tempo_efetivo_segundos": 0,
+                    "tempo_efetivo_segundos": None,
                     "atrasada": False,
                 },
                 {
@@ -463,6 +463,42 @@ class RelatorioOrdensServicoAnaliticoTests(RelatorioOrdensServicoTestCase):
             dados["ordens_servico"][0]["tempo_efetivo_segundos"],
             2 * 3600 + 15 * 60 + 30
         )
+
+    def test_os_nunca_iniciada_tem_o_tempo_nulo(self):
+        aguardando = self.os_em("AGUARDANDO_EXECUCAO", HOJE, time(7, 0))
+        cancelada_antes = self.os_em("AGUARDANDO_EXECUCAO", HOJE, time(7, 0))
+        cancelada_depois = self.os_em("AGUARDANDO_EXECUCAO", HOJE, time(7, 0))
+
+        with self.em(HOJE, time(8, 0)):
+            self.assertResposta(self.cancelar(cancelada_antes.id), 200)
+            self.assertResposta(self.iniciar(cancelada_depois.id), 200)
+
+        with self.em(HOJE, time(8, 45)):
+            self.assertResposta(self.cancelar(cancelada_depois.id), 200)
+
+        linhas = self.relatorio(ROTA, modo="ANALITICO")["ordens_servico"]
+
+        # A cancelada depois de iniciar guarda o tempo em execução.
+        self.assertEqual(
+            {
+                linha["id"]: linha["tempo_efetivo_segundos"]
+                for linha in linhas
+            },
+            {
+                aguardando.id: None,
+                cancelada_antes.id: None,
+                cancelada_depois.id: 45 * 60,
+            }
+        )
+
+    def test_os_nunca_iniciada_nao_entra_no_tempo_medio(self):
+        # Só as concluídas entram na média, e toda concluída foi iniciada.
+        self.os_em("AGUARDANDO_EXECUCAO")
+
+        dados = self.relatorio(ROTA)
+
+        self.assertIsNone(dados["tecnicos"][0]["tempo_efetivo_medio_segundos"])
+        self.assertIsNone(dados["totais"]["tempo_efetivo_medio_segundos"])
 
     def test_relatorio_nao_tem_valores(self):
         self.os_do_cliente_em("CONCLUIDA")

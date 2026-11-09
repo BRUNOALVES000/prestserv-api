@@ -242,6 +242,17 @@ def calcular_tempo_efetivo_segundos(ordem_servico):
     )
 
 
+def calcular_tempo_efetivo_se_iniciada(ordem_servico):
+    """
+    O tempo efetivo em segundos, ou None quando a OS nunca entrou em
+    execução, para não se confundir com uma execução de zero segundo.
+    """
+    if ordem_servico.iniciado_em is None:
+        return None
+
+    return calcular_tempo_efetivo_segundos(ordem_servico)
+
+
 def calcular_tempo_medio(ordens_servico):
     """
     A média do tempo efetivo, em segundos inteiros e truncados, das OS
