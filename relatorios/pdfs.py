@@ -26,6 +26,7 @@ from reportlab.platypus import (
 )
 
 from colaboradores.models import Colaborador
+from orcamentos.enums import MotivoReprovacaoEnum
 from orcamentos.pdfs import (
     COR_BORDA,
     COR_PRINCIPAL,
@@ -36,7 +37,10 @@ from orcamentos.pdfs import (
     desenhar_rodape,
     montar_cabecalho_empresa,
 )
+from ordens_servico.enums import StatusOrdemServicoEnum
 from servicos.models import Servico
+
+from .enums import ModoRelatorioEnum, StatusRelatorioOrcamentoEnum
 
 
 # A largura útil da página, com as margens da proposta.
@@ -51,33 +55,35 @@ TODOS = "Todos"
 TODAS = "Todas"
 
 ROTULOS_MODO = {
-    "SINTETICO": "Sintético",
-    "ANALITICO": "Analítico",
+    ModoRelatorioEnum.SINTETICO.value: "Sintético",
+    ModoRelatorioEnum.ANALITICO.value: "Analítico",
 }
 
 ROTULOS_SITUACAO_ORCAMENTO = {
-    "A_ENVIAR": "A enviar",
-    "AGUARDANDO_APROVACAO": "Aguardando aprovação",
-    "VENCIDO": "Vencido",
-    "APROVADO": "Aprovado",
-    "REPROVADO": "Reprovado",
+    StatusRelatorioOrcamentoEnum.A_ENVIAR.value: "A enviar",
+    StatusRelatorioOrcamentoEnum.AGUARDANDO_APROVACAO.value: (
+        "Aguardando aprovação"
+    ),
+    StatusRelatorioOrcamentoEnum.VENCIDO.value: "Vencido",
+    StatusRelatorioOrcamentoEnum.APROVADO.value: "Aprovado",
+    StatusRelatorioOrcamentoEnum.REPROVADO.value: "Reprovado",
 }
 
 ROTULOS_MOTIVO_REPROVACAO = {
-    "PRECO": "Preço",
-    "PRAZO": "Prazo",
-    "CONCORRENTE": "Concorrente",
-    "DESISTENCIA": "Desistência",
-    "OUTRO": "Outro",
+    MotivoReprovacaoEnum.PRECO.value: "Preço",
+    MotivoReprovacaoEnum.PRAZO.value: "Prazo",
+    MotivoReprovacaoEnum.CONCORRENTE.value: "Concorrente",
+    MotivoReprovacaoEnum.DESISTENCIA.value: "Desistência",
+    MotivoReprovacaoEnum.OUTRO.value: "Outro",
 }
 
 ROTULOS_STATUS_ORDEM_SERVICO = {
-    "DEFINICAO": "Definição",
-    "AGUARDANDO_EXECUCAO": "Aguardando execução",
-    "EM_EXECUCAO": "Em execução",
-    "PAUSADA": "Pausada",
-    "CONCLUIDA": "Concluída",
-    "CANCELADA": "Cancelada",
+    StatusOrdemServicoEnum.DEFINICAO.value: "Definição",
+    StatusOrdemServicoEnum.AGUARDANDO_EXECUCAO.value: "Aguardando execução",
+    StatusOrdemServicoEnum.EM_EXECUCAO.value: "Em execução",
+    StatusOrdemServicoEnum.PAUSADA.value: "Pausada",
+    StatusOrdemServicoEnum.CONCLUIDA.value: "Concluída",
+    StatusOrdemServicoEnum.CANCELADA.value: "Cancelada",
 }
 
 SEM_TECNICO = "Sem técnico definido"
@@ -448,7 +454,9 @@ def corpo_orcamentos_sintetico(dados):
 
 def texto_situacao_orcamento(linha):
     if linha["esta_vencido"]:
-        return ROTULOS_SITUACAO_ORCAMENTO["VENCIDO"]
+        return ROTULOS_SITUACAO_ORCAMENTO[
+            StatusRelatorioOrcamentoEnum.VENCIDO.value
+        ]
 
     return formatar_rotulo(ROTULOS_SITUACAO_ORCAMENTO, linha["status"])
 
@@ -517,7 +525,7 @@ def corpo_orcamentos_analitico(dados):
 def gerar_pdf_relatorio_orcamentos(dados):
     corpo = (
         corpo_orcamentos_analitico(dados)
-        if dados["modo"] == "ANALITICO"
+        if dados["modo"] == ModoRelatorioEnum.ANALITICO.value
         else corpo_orcamentos_sintetico(dados)
     )
 
@@ -651,7 +659,7 @@ def corpo_ordens_servico_analitico(dados):
 def gerar_pdf_relatorio_ordens_servico(dados):
     corpo = (
         corpo_ordens_servico_analitico(dados)
-        if dados["modo"] == "ANALITICO"
+        if dados["modo"] == ModoRelatorioEnum.ANALITICO.value
         else corpo_ordens_servico_sintetico(dados)
     )
 
@@ -786,7 +794,7 @@ def corpo_servicos_analitico(dados):
 def gerar_pdf_relatorio_servicos(dados):
     corpo = (
         corpo_servicos_analitico(dados)
-        if dados["modo"] == "ANALITICO"
+        if dados["modo"] == ModoRelatorioEnum.ANALITICO.value
         else corpo_servicos_sintetico(dados)
     )
 

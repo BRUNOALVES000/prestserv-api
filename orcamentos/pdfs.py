@@ -30,6 +30,7 @@ from reportlab.platypus import (
 from .enums import (
     StatusOrcamentoEnum,
     TipoPrecoItemOrcamentoEnum,
+    UnidadeMedidaEnum,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,13 +72,13 @@ COR_TEXTO_SECUNDARIO = colors.HexColor(
 
 
 UNIDADES_MEDIDA_LABEL = {
-    "UNIDADE": "Unidade",
-    "METRO": "Metro",
-    "METRO_QUADRADO": "Metro²",
-    "QUILOMETRO": "Quilômetro",
-    "HORA": "Hora",
-    "DIA": "Dia",
-    "SERVICO_COMPLETO": "Serviço completo",
+    UnidadeMedidaEnum.UNIDADE.value: "Unidade",
+    UnidadeMedidaEnum.METRO.value: "Metro",
+    UnidadeMedidaEnum.METRO_QUADRADO.value: "Metro²",
+    UnidadeMedidaEnum.QUILOMETRO.value: "Quilômetro",
+    UnidadeMedidaEnum.HORA.value: "Hora",
+    UnidadeMedidaEnum.DIA.value: "Dia",
+    UnidadeMedidaEnum.SERVICO_COMPLETO.value: "Serviço completo",
 }
 
 # O tipo do documento do cliente pela quantidade de dígitos.
