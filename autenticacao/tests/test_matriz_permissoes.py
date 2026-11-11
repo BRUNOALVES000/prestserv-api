@@ -313,12 +313,46 @@ MATRIZ_ORDENS_SERVICO = (
     ),
 )
 
+# O Início é de todo usuário logado, com o conteúdo pelas permissões. Os
+# relatórios são só de quem pode vê-los: o gestor e o superusuário.
+MATRIZ_RELATORIOS = (
+    Linha(
+        "inicio-painel", "get",
+        None, (401, 200, 200, 200, 200)
+    ),
+    Linha(
+        "relatorios-orcamentos", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+    Linha(
+        "relatorios-ordens-servico", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+    Linha(
+        "relatorios-servicos", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+    Linha(
+        "relatorios-orcamentos-pdf", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+    Linha(
+        "relatorios-ordens-servico-pdf", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+    Linha(
+        "relatorios-servicos-pdf", "get",
+        None, (401, 200, 403, 403, 200)
+    ),
+)
+
 MATRIZES = (
     MATRIZ_CLIENTES,
     MATRIZ_COLABORADORES,
     MATRIZ_SERVICOS,
     MATRIZ_ORCAMENTOS,
     MATRIZ_ORDENS_SERVICO,
+    MATRIZ_RELATORIOS,
 )
 
 # As rotas de autenticação, públicas, chamadas sem token no teste próprio.
@@ -767,7 +801,7 @@ class MatrizPermissoesTests(OrdemServicoTestCase):
     def test_rotas_publicas_atendem_cada_perfil_sem_token(self):
         # O login traz as permissões do grupo; o superusuário recebe todas.
         quantidades = {
-            "gestor": 27,
+            "gestor": 28,
             "atendente": 16,
             "técnico": 5,
             "superusuário": Permission.objects.count(),
@@ -832,6 +866,9 @@ class MatrizPermissoesTests(OrdemServicoTestCase):
 
     def test_matriz_de_ordens_de_servico(self):
         self.conferir_matriz(MATRIZ_ORDENS_SERVICO)
+
+    def test_matriz_do_inicio_e_dos_relatorios(self):
+        self.conferir_matriz(MATRIZ_RELATORIOS)
 
     def test_listas_e_valores_por_perfil(self):
         orcamento_do_tecnico = self.em_avaliacao_com(self.tecnico_do_grupo)

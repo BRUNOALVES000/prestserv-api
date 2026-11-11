@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'orcamentos',
     'ordens_servico',
     'servicos',
+    'relatorios',
 ]
 
 MIDDLEWARE = [

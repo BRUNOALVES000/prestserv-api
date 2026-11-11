@@ -1,4 +1,5 @@
 from datetime import timedelta
+from operator import attrgetter
 
 from django.conf import settings
 from django.db import models
@@ -206,8 +207,9 @@ class OrdemServico(models.Model):
 
         # Na ordem de gravação, que é a ordem das ações, para o cálculo não
         # depender do relógio do servidor. Um período nunca soma menos que
-        # zero.
-        for registro in self.historico.order_by("id"):
+        # zero. A ordem é feita aqui, e não no banco, para usar o histórico
+        # já carregado, quando houver, sem uma consulta por OS.
+        for registro in sorted(self.historico.all(), key=attrgetter("id")):
             if registro.acao in abrem_periodo:
                 inicio_periodo = registro.registrado_em
 

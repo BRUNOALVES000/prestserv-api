@@ -365,7 +365,116 @@ def _ler_logo_empresa():
     return conteudo
 
 
-def _desenhar_rodape(
+def montar_cabecalho_empresa(
+    identificacao_documento
+):
+    """
+    O cabeçalho dos PDFs: o logo da empresa, ou o nome quando não há logo,
+    os dados da empresa e, à direita, a identificação do documento, em
+    texto com a marcação do ReportLab.
+    """
+    nome_empresa = (
+        settings.EMPRESA_NOME
+        or NOME_SISTEMA
+    )
+
+    estilos = getSampleStyleSheet()
+
+    estilo_marca = ParagraphStyle(
+        "MarcaEmpresa",
+        parent=estilos["Title"],
+        fontSize=14,
+        leading=17,
+        alignment=TA_LEFT,
+        textColor=COR_PRINCIPAL,
+    )
+
+    estilo_empresa = ParagraphStyle(
+        "DadosEmpresa",
+        parent=estilos["BodyText"],
+        fontSize=7.5,
+        leading=9.5,
+        textColor=COR_PRINCIPAL,
+    )
+
+    estilo_documento = ParagraphStyle(
+        "IdentificacaoDocumento",
+        parent=estilos["BodyText"],
+        fontSize=10,
+        leading=14,
+        alignment=TA_RIGHT,
+        textColor=COR_PRINCIPAL,
+    )
+
+    logo = _ler_logo_empresa()
+
+    if logo is None:
+        identificacao_empresa = Paragraph(
+            f"<b>{escape(nome_empresa)}</b>",
+            estilo_marca
+        )
+    else:
+        identificacao_empresa = Image(
+            BytesIO(
+                logo
+            ),
+            width=45 * mm,
+            height=22 * mm,
+            kind="proportional",
+        )
+
+    cabecalho = Table(
+        [
+            [
+                identificacao_empresa,
+                Paragraph(
+                    "<br/>".join(
+                        escape(linha)
+                        for linha in _linhas_empresa()
+                    ),
+                    estilo_empresa
+                ),
+                Paragraph(
+                    identificacao_documento,
+                    estilo_documento
+                ),
+            ]
+        ],
+        colWidths=[
+            50 * mm,
+            70 * mm,
+            60 * mm,
+        ],
+    )
+
+    cabecalho.setStyle(
+        TableStyle([
+            (
+                "VALIGN",
+                (0, 0),
+                (-1, -1),
+                "MIDDLE",
+            ),
+            (
+                "LINEBELOW",
+                (0, 0),
+                (-1, -1),
+                1,
+                COR_PRINCIPAL,
+            ),
+            (
+                "BOTTOMPADDING",
+                (0, 0),
+                (-1, -1),
+                8,
+            ),
+        ])
+    )
+
+    return cabecalho
+
+
+def desenhar_rodape(
     canvas,
     documento
 ):
@@ -492,32 +601,6 @@ def gerar_pdf_orcamento(
 
     estilo_normal = estilos["BodyText"]
 
-    estilo_marca = ParagraphStyle(
-        "MarcaEmpresa",
-        parent=estilos["Title"],
-        fontSize=14,
-        leading=17,
-        alignment=TA_LEFT,
-        textColor=COR_PRINCIPAL,
-    )
-
-    estilo_empresa = ParagraphStyle(
-        "DadosEmpresa",
-        parent=estilos["BodyText"],
-        fontSize=7.5,
-        leading=9.5,
-        textColor=COR_PRINCIPAL,
-    )
-
-    estilo_documento = ParagraphStyle(
-        "IdentificacaoDocumento",
-        parent=estilos["BodyText"],
-        fontSize=10,
-        leading=14,
-        alignment=TA_RIGHT,
-        textColor=COR_PRINCIPAL,
-    )
-
     estilo_secao = ParagraphStyle(
         "TituloSecao",
         parent=estilos["Heading3"],
@@ -555,76 +638,13 @@ def gerar_pdf_orcamento(
 
     # Cabeçalho
 
-    logo = _ler_logo_empresa()
-
-    if logo is None:
-        identificacao_empresa = Paragraph(
-            f"<b>{escape(nome_empresa)}</b>",
-            estilo_marca
-        )
-    else:
-        identificacao_empresa = Image(
-            BytesIO(
-                logo
-            ),
-            width=45 * mm,
-            height=22 * mm,
-            kind="proportional",
-        )
-
-    cabecalho = Table(
-        [
-            [
-                identificacao_empresa,
-                Paragraph(
-                    "<br/>".join(
-                        escape(linha)
-                        for linha in _linhas_empresa()
-                    ),
-                    estilo_empresa
-                ),
-                Paragraph(
-                    (
-                        "<b>PROPOSTA COMERCIAL</b>"
-                        f"<br/>Orçamento nº {orcamento.id}"
-                    ),
-                    estilo_documento
-                ),
-            ]
-        ],
-        colWidths=[
-            50 * mm,
-            70 * mm,
-            60 * mm,
-        ],
-    )
-
-    cabecalho.setStyle(
-        TableStyle([
-            (
-                "VALIGN",
-                (0, 0),
-                (-1, -1),
-                "MIDDLE",
-            ),
-            (
-                "LINEBELOW",
-                (0, 0),
-                (-1, -1),
-                1,
-                COR_PRINCIPAL,
-            ),
-            (
-                "BOTTOMPADDING",
-                (0, 0),
-                (-1, -1),
-                8,
-            ),
-        ])
-    )
-
     elementos.append(
-        cabecalho
+        montar_cabecalho_empresa(
+            (
+                "<b>PROPOSTA COMERCIAL</b>"
+                f"<br/>Orçamento nº {orcamento.id}"
+            )
+        )
     )
 
     elementos.append(
@@ -1359,8 +1379,8 @@ def gerar_pdf_orcamento(
 
     documento.build(
         elementos,
-        onFirstPage=_desenhar_rodape,
-        onLaterPages=_desenhar_rodape,
+        onFirstPage=desenhar_rodape,
+        onLaterPages=desenhar_rodape,
     )
 
     pdf = buffer.getvalue()
