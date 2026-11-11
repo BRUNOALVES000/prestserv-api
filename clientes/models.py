@@ -2,6 +2,8 @@ from django.db import models
 
 from uteis.modelos import EnderecoBase, PessoaBase
 
+from .enums import TipoEnderecoEnum
+
 
 class Cliente(PessoaBase):
     """
@@ -11,8 +13,14 @@ class Cliente(PessoaBase):
 
     
 class EnderecoCliente(EnderecoBase):
-    TIPO_ENDERECO = [('RES', 'Residencial'), ('COM', 'Comercial')]
-    tipo = models.CharField(max_length=3, choices=TIPO_ENDERECO, default='RES')
+    tipo = models.CharField(
+        max_length=3,
+        choices=[
+            (item.value, item.value)
+            for item in TipoEnderecoEnum
+        ],
+        default=TipoEnderecoEnum.RESIDENCIAL.value
+    )
     cliente = models.ForeignKey(
         'Cliente',
         on_delete=models.CASCADE,
