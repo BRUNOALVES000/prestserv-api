@@ -58,15 +58,6 @@ class ClienteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cliente
         fields = '__all__'
-        '''
-        extra_kwargs = {
-            'documento': {
-                'error_messages': {
-                    'unique': 'Este número de documento (CPF/CNPJ) já está cadastrado'
-                }
-            }
-        }
-        '''
 
     def validate_documento(self, valor):
         return validacao_documento_cadastro(
@@ -82,12 +73,7 @@ class ClienteSerializer(serializers.ModelSerializer):
 
     def create(self, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', [])
-        
-        #cliente = Cliente.objects.create(**dados_validados)
-        # --Permite criação de cliente sem endereço--
-        #if not enderecos_dados:
-        #    return cliente
-        
+
         # Cliente deve possuir pelo menos 1 endereço
         if not enderecos_dados:
             raise serializers.ValidationError({
@@ -114,9 +100,6 @@ class ClienteSerializer(serializers.ModelSerializer):
 
         dados_validados.pop('documento', None)
 
-        #print("\n\n===> ENDEREÇOS RECEBIDOS NO UPDATE:")
-        #print(enderecos_dados)
-        
         for chave, valor in dados_validados.items():
             setattr(instancia, chave, valor)
         instancia.save()

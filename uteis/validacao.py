@@ -156,22 +156,3 @@ def _restricoes_unicas_do_documento(modelo):
         for nome, restricao in restricoes.items()
         if restricao["unique"] and restricao["columns"] == [coluna]
     }
-
-'''
-def validacao_cpf_cnpj(documento):
-    
-    documento_numerico = ''.join(filter(str.isdigit, documento))
-    
-    if len(documento_numerico) == 11:
-        if not CPF().validate(documento_numerico):
-            raise ValidationError("O CPF informado é inválido")
-        return documento_numerico
-    
-    elif len(documento_numerico) == 14:
-        if not CNPJ().validate(documento_numerico):
-            raise ValidationError("O CNPJ informado é inválido.")
-        return documento_numerico
-    
-    raise ValidationError("O documento deve ter 11 dígitos (CPF) ou 14 dígitos (CNPJ).")
-
-'''

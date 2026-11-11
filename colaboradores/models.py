@@ -4,13 +4,6 @@ from django.db import models
 from uteis.modelos import EnderecoBase, PessoaBase
 
 class Colaborador(PessoaBase):
-    '''
-    CARGO_ACESSO = [
-        ("ATENDENTE", "Atendente"),
-        ("GESTOR", "Gestor"),
-        ("TECNICO", "Técnico"),
-    ]
-    '''
     # Redeclarado com 11 caracteres, porque o colaborador tem só CPF.
     documento = models.CharField(max_length=11, unique=True)
 
