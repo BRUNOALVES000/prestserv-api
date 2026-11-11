@@ -5,6 +5,7 @@ from django.utils import timezone
 from clientes.models import Cliente, EnderecoCliente
 from colaboradores.models import Colaborador
 from servicos.models import Servico
+from uteis.enums import UfEnum
 from uteis.modelos import HistoricoBase
 
 from .enums import (
@@ -126,6 +127,10 @@ class Orcamento(models.Model):
 
     estado_execucao = models.CharField(
         max_length=2,
+        choices=[
+            (item.value, item.value)
+            for item in UfEnum
+        ],
         blank=True
     )
 
