@@ -2,6 +2,7 @@ from unicodedata import combining, normalize
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
+from uteis.serializadores import UfField
 from uteis.validacao import (
     criar_com_documento_unico,
     validacao_cep,
@@ -23,6 +24,7 @@ MENSAGEM_CPF_DUPLICADO = "Este CPF já está cadastrado."
 class EnderecoColaboradorSerializer(serializers.ModelSerializer):
     # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
     cep = serializers.CharField(max_length=10)
+    estado = UfField()
 
     class Meta:
         model = EnderecoColaborador

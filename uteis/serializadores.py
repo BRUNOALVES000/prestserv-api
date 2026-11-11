@@ -1,3 +1,8 @@
+from rest_framework import serializers
+
+from .enums import UfEnum
+
+
 class CamposRestritosMixin:
     """
     Tira da resposta os campos restritos quando o usuário da requisição não
@@ -33,3 +38,33 @@ class CamposRestritosMixin:
         return request.user.has_perm(
             self.permissao_campos_restritos
         )
+
+
+class UfField(serializers.ChoiceField):
+    """
+    UF do endereço, só com as siglas do UfEnum, em maiúsculas.
+
+    Como o campo de texto, tira os espaços das pontas e recusa o valor vazio
+    com a mensagem de campo em branco. Os demais valores fora da lista
+    recebem a mensagem padrão da escolha inválida.
+    """
+
+    default_error_messages = {
+        "blank": serializers.CharField.default_error_messages["blank"],
+    }
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault(
+            "choices",
+            [(item.value, item.value) for item in UfEnum]
+        )
+        super().__init__(**kwargs)
+
+    def to_internal_value(self, data):
+        if isinstance(data, str):
+            data = data.strip()
+
+            if not data:
+                self.fail("blank")
+
+        return super().to_internal_value(data)

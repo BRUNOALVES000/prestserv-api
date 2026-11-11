@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import Cliente, EnderecoCliente
+from uteis.serializadores import UfField
 from uteis.validacao import (
     criar_com_documento_unico,
     validacao_cep,
@@ -27,6 +28,7 @@ class EnderecoClienteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
     # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
     cep = serializers.CharField(max_length=10)
+    estado = UfField()
     
     class Meta:
         model = EnderecoCliente
