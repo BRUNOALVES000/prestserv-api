@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import Cliente, EnderecoCliente
+from uteis.serializadores import UfField
 from uteis.validacao import (
     criar_com_documento_unico,
     validacao_cep,
@@ -27,6 +28,7 @@ class EnderecoClienteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
     # A entrada aceita a máscara; o validate_cep grava só os 8 dígitos.
     cep = serializers.CharField(max_length=10)
+    estado = UfField()
     
     class Meta:
         model = EnderecoCliente
@@ -56,15 +58,6 @@ class ClienteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cliente
         fields = '__all__'
-        '''
-        extra_kwargs = {
-            'documento': {
-                'error_messages': {
-                    'unique': 'Este número de documento (CPF/CNPJ) já está cadastrado'
-                }
-            }
-        }
-        '''
 
     def validate_documento(self, valor):
         return validacao_documento_cadastro(
@@ -80,12 +73,7 @@ class ClienteSerializer(serializers.ModelSerializer):
 
     def create(self, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', [])
-        
-        #cliente = Cliente.objects.create(**dados_validados)
-        # --Permite criação de cliente sem endereço--
-        #if not enderecos_dados:
-        #    return cliente
-        
+
         # Cliente deve possuir pelo menos 1 endereço
         if not enderecos_dados:
             raise serializers.ValidationError({
@@ -112,9 +100,6 @@ class ClienteSerializer(serializers.ModelSerializer):
 
         dados_validados.pop('documento', None)
 
-        #print("\n\n===> ENDEREÇOS RECEBIDOS NO UPDATE:")
-        #print(enderecos_dados)
-        
         for chave, valor in dados_validados.items():
             setattr(instancia, chave, valor)
         instancia.save()

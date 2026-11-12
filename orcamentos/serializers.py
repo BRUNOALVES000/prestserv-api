@@ -14,6 +14,7 @@ from .enums import (
     MotivoRascunhoEnum,
     MotivoReprovacaoEnum,
     StatusOrcamentoEnum,
+    TipoOrcamentoEnum,
     TipoPrecoItemOrcamentoEnum,
     UnidadeMedidaEnum,
     FormaEnvioOrcamentoEnum
@@ -1111,15 +1112,15 @@ class OrcamentoListaSerializer(
         tipos = {item.tipo_preco for item in obj.itens.all()}
 
         if tipos == {TipoPrecoItemOrcamentoEnum.FIXO.value}:
-            return "FIXO"
+            return TipoOrcamentoEnum.FIXO.value
 
         if tipos == {TipoPrecoItemOrcamentoEnum.AVALIACAO.value}:
-            return "AVALIACAO"
+            return TipoOrcamentoEnum.AVALIACAO.value
 
         if tipos:
-            return "FIXO/AVALIACAO"
+            return TipoOrcamentoEnum.FIXO_AVALIACAO.value
 
-        return ""
+        return TipoOrcamentoEnum.SEM_ITENS.value
 
 
 class OrcamentoDetalheSerializer(

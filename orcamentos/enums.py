@@ -32,6 +32,15 @@ class TipoPrecoItemOrcamentoEnum(Enum):
     AVALIACAO = "AVALIACAO"
 
 
+# Tipo do orçamento na lista, pelos tipos de preço dos itens: só fixos, só
+# sob avaliação, os dois, ou nenhum, quando o orçamento ainda não tem itens.
+class TipoOrcamentoEnum(Enum):
+    FIXO = "FIXO"
+    AVALIACAO = "AVALIACAO"
+    FIXO_AVALIACAO = "FIXO/AVALIACAO"
+    SEM_ITENS = ""
+
+
 class UnidadeMedidaEnum(Enum):
     UNIDADE = "UNIDADE"
     METRO = "METRO"

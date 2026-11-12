@@ -2,6 +2,8 @@ from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 
+from .enums import UfEnum
+
 
 class HistoricoBase(models.Model):
     """
@@ -122,7 +124,11 @@ class EnderecoBase(models.Model):
     )
 
     estado = models.CharField(
-        max_length=2
+        max_length=2,
+        choices=[
+            (item.value, item.value)
+            for item in UfEnum
+        ]
     )
 
     class Meta:

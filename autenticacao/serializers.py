@@ -6,6 +6,7 @@ from rest_framework import exceptions, serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 from autenticacao.acesso import montar_dados_usuario, obter_motivo_bloqueio, recusar_token_bloqueado
+from autenticacao.enums import StatusUsuarioEnum
 
 User = get_user_model()
 
@@ -34,7 +35,9 @@ class GerarTokenSerializer(TokenObtainPairSerializer):
                 raise serializers.ValidationError(
                     {
                         "detail": "Alteração de senha obrigatória.",
-                        "status_usuario": "ALTERAR_SENHA_PENDENTE",
+                        "status_usuario": (
+                            StatusUsuarioEnum.ALTERAR_SENHA_PENDENTE.value
+                        ),
                         "username": usuario.username,
                     },
                     code="alterar_senha_pendente"

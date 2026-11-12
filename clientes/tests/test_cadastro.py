@@ -21,6 +21,14 @@ MENSAGEM_DOCUMENTO_ALTERADO = (
 )
 MENSAGEM_SEM_ENDERECO = "O cliente deve possuir pelo menos um endereço."
 
+# A UF fora da lista, em minúsculas, inexistente ou incompleta, recebe a
+# mensagem padrão do DRF para a escolha inválida.
+UFS_RECUSADAS = ("go", "XX", "G")
+
+
+def mensagem_uf_invalida(uf):
+    return f'"{uf}" não é um escolha válida.'
+
 # As chaves das respostas, na ordem em que saem.
 CHAVES_LISTA = ["id", "nome", "telefone", "ativo"]
 
@@ -326,6 +334,61 @@ class CadastroClienteTests(APITestCase):
         self.assertEqual(
             Cliente.objects.get(pk=cliente["id"]).enderecos.count(),
             1
+        )
+
+    def test_uf_da_lista_e_aceita_no_cadastro_e_na_edicao(self):
+        cliente = self.cadastrar_cliente(
+            enderecos=[dados_endereco(estado="SP")]
+        )
+        endereco = cliente["enderecos"][0]
+
+        self.assertEqual(endereco["estado"], "SP")
+
+        resposta = self.editar(cliente["id"], {
+            "enderecos": [{**endereco, "estado": "TO"}],
+        })
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(resposta.json()["enderecos"][0]["estado"], "TO")
+        self.assertEqual(
+            Cliente.objects.get(pk=cliente["id"]).enderecos.get().estado,
+            "TO"
+        )
+
+    def test_uf_minuscula_ou_inexistente_e_recusada_no_cadastro(self):
+        for uf in UFS_RECUSADAS:
+            with self.subTest(uf=uf):
+                resposta = self.cadastrar(
+                    dados_cliente(enderecos=[dados_endereco(estado=uf)])
+                )
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"enderecos": [{"estado": [mensagem_uf_invalida(uf)]}]}
+                )
+
+        self.assertFalse(Cliente.objects.exists())
+
+    def test_uf_minuscula_ou_inexistente_e_recusada_na_edicao(self):
+        cliente = self.cadastrar_cliente()
+        endereco = cliente["enderecos"][0]
+
+        for uf in UFS_RECUSADAS:
+            with self.subTest(uf=uf):
+                resposta = self.editar(cliente["id"], {
+                    "enderecos": [{**endereco, "estado": uf}],
+                })
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"enderecos": [{"estado": [mensagem_uf_invalida(uf)]}]}
+                )
+
+        self.assertEqual(
+            Cliente.objects.get(pk=cliente["id"]).enderecos.get().estado,
+            "GO"
         )
 
     def test_texto_do_cliente_e_o_nome(self):

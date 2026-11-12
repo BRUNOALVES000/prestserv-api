@@ -11,18 +11,6 @@ class ServicoListaSerializer(
     CamposRestritosMixin,
     serializers.ModelSerializer
 ):
-    '''
-    tipo_preco_display = serializers.CharField(
-        source="get_tipo_preco_display",
-        read_only=True
-    )
-
-    unidade_medida_display = serializers.CharField(
-        source="get_unidade_medida_display",
-        read_only=True
-    )
-    '''
-
     permissao_campos_restritos = PERMISSAO_VER_PRECOS
 
     campos_restritos = ("preco",)
@@ -35,10 +23,8 @@ class ServicoListaSerializer(
             "nome",
             "descricao",
             "tipo_preco",
-            #"tipo_preco_display",
             "preco",
             "unidade_medida",
-            #"unidade_medida_display",
             "ativo",
         )
 
@@ -46,18 +32,6 @@ class ServicoSerializer(
     CamposRestritosMixin,
     serializers.ModelSerializer
 ):
-    '''
-    tipo_preco_display = serializers.CharField(
-        source="get_tipo_preco_display",
-        read_only=True
-    )
-
-    unidade_medida_display = serializers.CharField(
-        source="get_unidade_medida_display",
-        read_only=True
-    )
-    '''
-
     # Vale também nas respostas do cadastro e da edição.
     permissao_campos_restritos = PERMISSAO_VER_PRECOS
 
@@ -71,10 +45,8 @@ class ServicoSerializer(
             "nome",
             "descricao",
             "tipo_preco",
-            #"tipo_preco_display",
             "preco",
             "unidade_medida",
-            #"unidade_medida_display",
             "ativo",
             "data_cadastro",
         )

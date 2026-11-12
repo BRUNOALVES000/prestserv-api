@@ -24,6 +24,16 @@ MENSAGEM_CARGO_RESERVADO = (
     "Cargo reservado para colaboradores com acesso ao sistema."
 )
 
+# A UF fora da lista, em minúsculas, inexistente ou incompleta, recebe a
+# mensagem padrão do DRF para a escolha inválida.
+UFS_RECUSADAS = ("go", "XX", "G")
+
+MENSAGEM_EM_BRANCO = "Este campo não pode estar em branco."
+
+
+def mensagem_uf_invalida(uf):
+    return f'"{uf}" não é um escolha válida.'
+
 # As chaves das respostas, na ordem em que saem. Sem usuário, a chave
 # username_acesso não vem.
 CHAVES_LISTA = [
@@ -322,6 +332,93 @@ class CadastroColaboradorTests(APITestCase):
             resposta,
             400,
             {"endereco": "O campo 'cidade' do endereço é obrigatório."}
+        )
+
+    def test_uf_da_lista_e_aceita_no_cadastro_e_na_edicao(self):
+        colaborador = self.cadastrar_colaborador(
+            endereco=dados_endereco(estado="SP")
+        )
+
+        self.assertEqual(colaborador["endereco"]["estado"], "SP")
+
+        resposta = self.editar(colaborador["id"], {
+            "endereco": dados_endereco(estado="TO"),
+        })
+
+        self.assertResposta(resposta, 200)
+        self.assertEqual(resposta.json()["endereco"]["estado"], "TO")
+        self.assertEqual(
+            Colaborador.objects.get(pk=colaborador["id"]).endereco.estado,
+            "TO"
+        )
+
+    def test_uf_minuscula_ou_inexistente_e_recusada_no_cadastro(self):
+        for uf in UFS_RECUSADAS:
+            with self.subTest(uf=uf):
+                dados = dados_colaborador(endereco=dados_endereco(estado=uf))
+
+                resposta = self.cadastrar(dados)
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"endereco": {"estado": [mensagem_uf_invalida(uf)]}}
+                )
+                self.assertFalse(
+                    Colaborador.objects.filter(
+                        documento=dados["documento"]
+                    ).exists()
+                )
+
+    def test_uf_minuscula_ou_inexistente_e_recusada_na_edicao(self):
+        colaborador = self.cadastrar_colaborador()
+
+        for uf in UFS_RECUSADAS:
+            with self.subTest(uf=uf):
+                resposta = self.editar(colaborador["id"], {
+                    "endereco": dados_endereco(estado=uf),
+                })
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"endereco": {"estado": [mensagem_uf_invalida(uf)]}}
+                )
+
+        self.assertEqual(
+            Colaborador.objects.get(pk=colaborador["id"]).endereco.estado,
+            "GO"
+        )
+
+    def test_uf_vazia_e_recusada_como_campo_em_branco(self):
+        colaborador = self.cadastrar_colaborador()
+
+        for uf in ("", "   "):
+            with self.subTest(rota="POST", uf=uf):
+                resposta = self.cadastrar(
+                    dados_colaborador(endereco=dados_endereco(estado=uf))
+                )
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"endereco": {"estado": [MENSAGEM_EM_BRANCO]}}
+                )
+
+            with self.subTest(rota="PATCH", uf=uf):
+                resposta = self.editar(colaborador["id"], {
+                    "endereco": dados_endereco(estado=uf),
+                })
+
+                self.assertResposta(
+                    resposta,
+                    400,
+                    {"endereco": {"estado": [MENSAGEM_EM_BRANCO]}}
+                )
+
+        self.assertEqual(
+            Colaborador.objects.get(pk=colaborador["id"]).endereco.estado,
+            "GO"
         )
 
     def test_texto_do_colaborador_e_o_nome(self):
