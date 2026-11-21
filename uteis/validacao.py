@@ -42,7 +42,7 @@ def validacao_cpf_cnpj(documento, apenas_cpf=False, apenas_cnpj=False):
         
     if tamanho == 11:
         if not CPF().validate(documento_numerico):
-            raise ValidationError("O CPF informado é inválido")
+            raise ValidationError("O CPF informado é inválido.")
         return documento_numerico
     
     if tamanho == 14:

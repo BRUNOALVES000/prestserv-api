@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 from .models import Cliente, EnderecoCliente
 from uteis.serializadores import UfField
@@ -12,7 +13,7 @@ MENSAGEM_DOCUMENTO_ALTERADO = (
     "O documento (CPF/CNPJ) não pode ser alterado após o cadastro."
 )
 MENSAGEM_DOCUMENTO_DUPLICADO = (
-    "Este número de documento (CPF/CNPJ) já está cadastrado"
+    "Este número de documento (CPF/CNPJ) já está cadastrado."
 )
 
 def _endereco_preenchido(endereco_dados):
@@ -71,6 +72,7 @@ class ClienteSerializer(serializers.ModelSerializer):
     def validate_telefone(self, valor):
         return validacao_telefone(valor)
 
+    @transaction.atomic
     def create(self, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', [])
 
@@ -89,12 +91,13 @@ class ClienteSerializer(serializers.ModelSerializer):
         for endereco_dados in enderecos_dados:
             if not _endereco_preenchido(endereco_dados):
                 raise serializers.ValidationError({
-                    "enderecos": "Todos os campos do endereço são obrigatórios."
+                    "enderecos": "Todos os campos obrigatórios do endereço devem ser preenchidos."
                 })
             EnderecoCliente.objects.create(cliente=cliente, **endereco_dados)
             
         return cliente
 
+    @transaction.atomic
     def update(self, instancia, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', None)
 
@@ -132,7 +135,7 @@ class ClienteSerializer(serializers.ModelSerializer):
             else:
                 if not _endereco_preenchido(endereco_dados):
                     raise serializers.ValidationError({
-                        "enderecos": "Todos os campos do endereço são obrigatórios." 
+                        "enderecos": "Todos os campos obrigatórios do endereço devem ser preenchidos."
                     })
                 novo_endereco = EnderecoCliente.objects.create(cliente=instancia, **endereco_dados)
                 ids_mantidos.add(novo_endereco.id)

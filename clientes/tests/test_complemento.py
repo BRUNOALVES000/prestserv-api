@@ -7,7 +7,9 @@ from ..models import Cliente, EnderecoCliente
 from .test_cadastro import dados_cliente, dados_endereco
 
 
-MENSAGEM_CAMPOS_DO_ENDERECO = "Todos os campos do endereço são obrigatórios."
+MENSAGEM_CAMPOS_DO_ENDERECO = (
+    "Todos os campos obrigatórios do endereço devem ser preenchidos."
+)
 MENSAGEM_OBRIGATORIO = "Este campo é obrigatório."
 MENSAGEM_EM_BRANCO = "Este campo não pode estar em branco."
 MENSAGEM_NULO = "Este campo não pode ser nulo."
@@ -207,8 +209,8 @@ class ComplementoEnderecoClienteTests(APITestCase):
         self.assertEqual(EnderecoCliente.objects.count(), enderecos_antes)
 
     def test_id_zero_no_endereco_mantem_a_mensagem(self):
-        # O erro sai depois de gravações já feitas, então o teste confere só
-        # a resposta.
+        # O teste confere só a resposta. Que nada fica gravado está no
+        # test_transacao.
         casos = (
             ("POST com complemento", dados_endereco(id=0)),
             (
