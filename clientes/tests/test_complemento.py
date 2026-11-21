@@ -7,7 +7,9 @@ from ..models import Cliente, EnderecoCliente
 from .test_cadastro import dados_cliente, dados_endereco
 
 
-MENSAGEM_CAMPOS_DO_ENDERECO = "Todos os campos do endereço são obrigatórios."
+MENSAGEM_CAMPOS_DO_ENDERECO = (
+    "Todos os campos obrigatórios do endereço devem ser preenchidos."
+)
 MENSAGEM_OBRIGATORIO = "Este campo é obrigatório."
 MENSAGEM_EM_BRANCO = "Este campo não pode estar em branco."
 MENSAGEM_NULO = "Este campo não pode ser nulo."

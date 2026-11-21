@@ -91,7 +91,7 @@ class ClienteSerializer(serializers.ModelSerializer):
         for endereco_dados in enderecos_dados:
             if not _endereco_preenchido(endereco_dados):
                 raise serializers.ValidationError({
-                    "enderecos": "Todos os campos do endereço são obrigatórios."
+                    "enderecos": "Todos os campos obrigatórios do endereço devem ser preenchidos."
                 })
             EnderecoCliente.objects.create(cliente=cliente, **endereco_dados)
             
@@ -135,7 +135,7 @@ class ClienteSerializer(serializers.ModelSerializer):
             else:
                 if not _endereco_preenchido(endereco_dados):
                     raise serializers.ValidationError({
-                        "enderecos": "Todos os campos do endereço são obrigatórios." 
+                        "enderecos": "Todos os campos obrigatórios do endereço devem ser preenchidos."
                     })
                 novo_endereco = EnderecoCliente.objects.create(cliente=instancia, **endereco_dados)
                 ids_mantidos.add(novo_endereco.id)
