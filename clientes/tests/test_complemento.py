@@ -207,8 +207,8 @@ class ComplementoEnderecoClienteTests(APITestCase):
         self.assertEqual(EnderecoCliente.objects.count(), enderecos_antes)
 
     def test_id_zero_no_endereco_mantem_a_mensagem(self):
-        # O erro sai depois de gravações já feitas, então o teste confere só
-        # a resposta.
+        # O teste confere só a resposta. Que nada fica gravado está no
+        # test_transacao.
         casos = (
             ("POST com complemento", dados_endereco(id=0)),
             (

@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 from .models import Cliente, EnderecoCliente
 from uteis.serializadores import UfField
@@ -71,6 +72,7 @@ class ClienteSerializer(serializers.ModelSerializer):
     def validate_telefone(self, valor):
         return validacao_telefone(valor)
 
+    @transaction.atomic
     def create(self, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', [])
 
@@ -95,6 +97,7 @@ class ClienteSerializer(serializers.ModelSerializer):
             
         return cliente
 
+    @transaction.atomic
     def update(self, instancia, dados_validados):
         enderecos_dados = dados_validados.pop('enderecos', None)
 
