@@ -11,10 +11,10 @@ from ..models import Cliente
 MENSAGEM_TAMANHO_DOCUMENTO = (
     "O documento deve ter 11 dígitos (CPF) ou 14 dígitos (CNPJ)."
 )
-MENSAGEM_CPF_INVALIDO = "O CPF informado é inválido"
+MENSAGEM_CPF_INVALIDO = "O CPF informado é inválido."
 MENSAGEM_CNPJ_INVALIDO = "O CNPJ informado é inválido."
 MENSAGEM_DOCUMENTO_DUPLICADO = (
-    "Este número de documento (CPF/CNPJ) já está cadastrado"
+    "Este número de documento (CPF/CNPJ) já está cadastrado."
 )
 MENSAGEM_DOCUMENTO_ALTERADO = (
     "O documento (CPF/CNPJ) não pode ser alterado após o cadastro."

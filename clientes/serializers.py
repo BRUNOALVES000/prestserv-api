@@ -13,7 +13,7 @@ MENSAGEM_DOCUMENTO_ALTERADO = (
     "O documento (CPF/CNPJ) não pode ser alterado após o cadastro."
 )
 MENSAGEM_DOCUMENTO_DUPLICADO = (
-    "Este número de documento (CPF/CNPJ) já está cadastrado"
+    "Este número de documento (CPF/CNPJ) já está cadastrado."
 )
 
 def _endereco_preenchido(endereco_dados):

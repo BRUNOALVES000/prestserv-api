@@ -11,7 +11,7 @@ from .test_grupo_pelo_cargo import novo_cpf
 
 
 MENSAGEM_TAMANHO_CPF = "Para este cadastro, é necessário um CPF (11 dígitos)."
-MENSAGEM_CPF_INVALIDO = "O CPF informado é inválido"
+MENSAGEM_CPF_INVALIDO = "O CPF informado é inválido."
 MENSAGEM_CPF_DUPLICADO = "Este CPF já está cadastrado."
 MENSAGEM_CPF_ALTERADO = "O CPF não pode ser alterado após o cadastro."
 MENSAGEM_EMAIL_OBRIGATORIO = (
