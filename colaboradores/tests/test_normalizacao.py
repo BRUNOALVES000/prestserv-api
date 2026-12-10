@@ -19,6 +19,7 @@ from .test_cadastro import (
     dados_endereco,
 )
 from .test_grupo_pelo_cargo import novo_cpf
+from .test_senha_provisoria import senha_do_email
 
 
 MENSAGEM_TELEFONE = "O telefone deve ter 10 ou 11 dígitos, com o DDD."
@@ -38,8 +39,8 @@ def com_mascara(cpf):
     return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
 
 
-# A senha provisória do colaborador é o CPF: com o hasher padrão, cada senha
-# custaria um PBKDF2 completo.
+# Cada colaborador com acesso ganha uma senha provisória: com o hasher padrão,
+# cada senha custaria um PBKDF2 completo.
 @override_settings(
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"]
 )
@@ -382,7 +383,7 @@ class NormalizacaoColaboradorTests(APITestCase):
             Colaborador.objects.filter(documento=dados["documento"]).exists()
         )
 
-    def test_senha_provisoria_e_o_cpf_so_com_digitos(self):
+    def test_senha_provisoria_nao_e_o_cpf_com_nem_sem_mascara(self):
         cpf = novo_cpf()
         dados = dados_colaborador(
             documento=com_mascara(cpf),
@@ -393,8 +394,12 @@ class NormalizacaoColaboradorTests(APITestCase):
         resposta = self.cadastrar(dados)
 
         self.assertResposta(resposta, 201)
+        self.assertEqual(len(mail.outbox), 1)
         usuario = get_user_model().objects.get(username=dados["email"])
-        self.assertTrue(usuario.check_password(cpf))
+        self.assertTrue(
+            usuario.check_password(senha_do_email(mail.outbox[0]))
+        )
+        self.assertFalse(usuario.check_password(cpf))
         self.assertFalse(usuario.check_password(com_mascara(cpf)))
 
     def test_valor_que_nao_e_texto_nao_da_500(self):

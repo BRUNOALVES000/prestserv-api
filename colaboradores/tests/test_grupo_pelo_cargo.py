@@ -38,8 +38,8 @@ def grupos_do_usuario(usuario_id):
     )
 
 
-# A senha provisória do colaborador é o CPF: com o hasher padrão, cada senha
-# custaria um PBKDF2 completo.
+# Cada colaborador com acesso ganha uma senha provisória: com o hasher padrão,
+# cada senha custaria um PBKDF2 completo.
 @override_settings(
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"]
 )
