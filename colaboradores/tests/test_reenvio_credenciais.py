@@ -13,6 +13,7 @@ from orcamentos.tests.base import (
 )
 
 from ..models import Colaborador
+from .test_senha_provisoria import senha_do_email
 
 
 Usuario = get_user_model()
@@ -36,8 +37,8 @@ def criar_usuario_colaboradores(username, *codenames):
     return usuario
 
 
-# A senha provisória do colaborador é o CPF: com o hasher padrão, cada senha
-# custaria um PBKDF2 completo.
+# Cada colaborador com acesso ganha uma senha provisória: com o hasher padrão,
+# cada senha custaria um PBKDF2 completo.
 @override_settings(
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"]
 )
@@ -129,13 +130,18 @@ class ReenvioCredenciaisTests(APITestCase):
 
         colaborador = self.recarregar_colaborador()
 
-        self.assertTrue(
-            colaborador.usuario.check_password(colaborador.documento)
-        )
         self.assertTrue(colaborador.usuario.is_active)
         self.assertTrue(colaborador.alterar_senha_pendente)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [colaborador.email])
+
+        # A senha nova é a do e-mail, e não o CPF.
+        self.assertTrue(
+            colaborador.usuario.check_password(senha_do_email(mail.outbox[0]))
+        )
+        self.assertFalse(
+            colaborador.usuario.check_password(colaborador.documento)
+        )
 
     def test_permissao_vem_antes_da_busca_do_colaborador(self):
         self.assertResposta(

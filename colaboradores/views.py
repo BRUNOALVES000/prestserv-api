@@ -23,7 +23,10 @@ class ColaboradorListarCriarView(generics.ListCreateAPIView):
         colaborador = serializer.save()
 
         if colaborador.acesso_sistema and colaborador.usuario:
-            enviar_credenciais_colaborador(colaborador)
+            enviar_credenciais_colaborador(
+                colaborador,
+                serializer.senha_provisoria
+            )
 
 
 class ColaboradorDetalharAtualizarView(generics.RetrieveUpdateAPIView):
@@ -38,7 +41,10 @@ class ColaboradorDetalharAtualizarView(generics.RetrieveUpdateAPIView):
         colaborador = serializer.save()
 
         if not acesso_anterior and colaborador.acesso_sistema and colaborador.usuario:
-            enviar_credenciais_colaborador(colaborador)
+            enviar_credenciais_colaborador(
+                colaborador,
+                serializer.senha_provisoria
+            )
 
 
 class ColaboradorReenviarCredenciaisView(APIView):

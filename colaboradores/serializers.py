@@ -11,6 +11,7 @@ from uteis.validacao import (
 )
 from colaboradores.emails import enviar_credenciais_colaborador
 from colaboradores.perfis import sincronizar_grupo_perfil
+from colaboradores.senhas import gerar_senha_provisoria
 from .enums import CargoAcessoEnum
 from .models import Colaborador, EnderecoColaborador
 
@@ -46,6 +47,10 @@ class ColaboradorSerializer(serializers.ModelSerializer):
     username_acesso = serializers.ReadOnlyField(source="usuario.username")
 
     documento = serializers.CharField(max_length=20)
+
+    # A senha provisória gerada quando o acesso é liberado, só em memória: a
+    # view a passa ao e-mail das credenciais. Não é campo da resposta.
+    senha_provisoria = None
 
     class Meta:
         model = Colaborador
@@ -182,7 +187,6 @@ class ColaboradorSerializer(serializers.ModelSerializer):
         acesso_sistema = dados_validados.get("acesso_sistema", False)
         email = dados_validados.get("email")
         nome = dados_validados.get("nome")
-        documento = dados_validados.get("documento")
 
         if acesso_sistema:
             User = get_user_model()
@@ -192,10 +196,12 @@ class ColaboradorSerializer(serializers.ModelSerializer):
                     "email": "Já existe um usuário com este e-mail."
                 })
 
+            self.senha_provisoria = gerar_senha_provisoria()
+
             usuario = User.objects.create_user(
                 username=email,
                 email=email,
-                password=documento,
+                password=self.senha_provisoria,
                 first_name=nome,
             )
 
@@ -235,6 +241,7 @@ class ColaboradorSerializer(serializers.ModelSerializer):
                 })
 
             User = get_user_model()
+            self.senha_provisoria = gerar_senha_provisoria()
 
             if instancia.usuario:
                 usuario = instancia.usuario
@@ -248,7 +255,7 @@ class ColaboradorSerializer(serializers.ModelSerializer):
                 usuario.email = email_atual
                 usuario.first_name = nome_atual
                 usuario.is_active = True
-                usuario.set_password(instancia.documento)
+                usuario.set_password(self.senha_provisoria)
                 usuario.save()
 
             else:
@@ -260,7 +267,7 @@ class ColaboradorSerializer(serializers.ModelSerializer):
                 usuario = User.objects.create_user(
                     username=email_atual,
                     email=email_atual,
-                    password=instancia.documento,
+                    password=self.senha_provisoria,
                     first_name=nome_atual
                 )
 
@@ -358,15 +365,16 @@ class ColaboradorReenviarCredenciaisSerializer(serializers.Serializer):
     def save(self):
         colaborador = self.validated_data["colaborador"]
         usuario = colaborador.usuario
+        senha_provisoria = gerar_senha_provisoria()
 
-        usuario.set_password(colaborador.documento)
+        usuario.set_password(senha_provisoria)
         usuario.is_active = True
         usuario.save()
 
         colaborador.alterar_senha_pendente = True
         colaborador.save()
 
-        return enviar_credenciais_colaborador(colaborador)
+        return enviar_credenciais_colaborador(colaborador, senha_provisoria)
 
 
 class ColaboradorElegivelLeituraSerializer(serializers.ModelSerializer):
